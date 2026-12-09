@@ -1,0 +1,93 @@
+import io
+
+def patch(p, pairs):
+    s = io.open(p, encoding='utf-8').read()
+    miss = []
+    for a, b in pairs:
+        if a not in s:
+            miss.append(a)
+            continue
+        s = s.replace(a, b)
+    io.open(p, 'w', encoding='utf-8').write(s)
+    print(p, 'done', len(miss))
+    for m in miss:
+        print('  MISS:', m[:90])
+
+patch('src/app/dashboard/bot-settings/page.tsx', [
+    ('toast.success("Bot configuration saved")', 'toast.success("Configuração do bot salva")'),
+    ('toast.error("Failed to save bot configuration")', 'toast.error("Falha ao salvar a configuração do bot")'),
+    ('toast.error("Error saving bot configuration")', 'toast.error("Erro ao salvar a configuração do bot")'),
+    ('toast.success("Privacy settings saved")', 'toast.success("Configurações de privacidade salvas")'),
+    ('toast.error("Failed to save privacy settings")', 'toast.error("Falha ao salvar as configurações de privacidade")'),
+    ('toast.error("Error saving privacy settings")', 'toast.error("Erro ao salvar as configurações de privacidade")'),
+    ('>Bot Settings</h2>', '>Configurações do bot</h2>'),
+    ('Configure bot features and session privacy for the active WhatsApp session.', 'Configure os recursos do bot e a privacidade da sessão para a sessão ativa do WhatsApp.'),
+    ('Bot Mode & Access Control', 'Modo do bot e controle de acesso'),
+    ('Configure who can interact with the bot and use commands.', 'Configure quem pode interagir com o bot e usar comandos.'),
+    ('<Label>Bot Name</Label>', '<Label>Nome do bot</Label>'),
+    ('The display name used by the bot in automated responses.', 'O nome de exibição usado pelo bot nas respostas automáticas.'),
+    ('<Label>Command Prefix</Label>', '<Label>Prefixo de comando</Label>'),
+    ('The prefix character for bot commands.', 'O caractere de prefixo para comandos do bot.'),
+    ('<Label>Bot Interaction Mode</Label>', '<Label>Modo de interação do bot</Label>'),
+    ('<SelectValue placeholder="Select Mode" />', '<SelectValue placeholder="Selecionar modo" />'),
+    ('<SelectItem value="ALL">Public (Everyone)</SelectItem>', '<SelectItem value="ALL">Público (todos)</SelectItem>'),
+    ('<SelectItem value="OWNER">Private (Owner Only)</SelectItem>', '<SelectItem value="OWNER">Privado (somente proprietário)</SelectItem>'),
+    ('<SelectItem value="SPECIFIC">Whitelist (Selected JIDs)</SelectItem>', '<SelectItem value="SPECIFIC">Lista de permissões (JIDs selecionados)</SelectItem>'),
+    ('<SelectItem value="BLACKLIST">Blacklist (Block JIDs)</SelectItem>', '<SelectItem value="BLACKLIST">Lista de bloqueio (JIDs bloqueados)</SelectItem>'),
+    ('Control who can trigger bot commands.', 'Controle quem pode acionar comandos do bot.'),
+    ('{botConfig.botMode === \'SPECIFIC\' ? "Whitelisted Numbers" : "Blacklisted Numbers"}', '{botConfig.botMode === \'SPECIFIC\' ? "Números permitidos" : "Números bloqueados"}'),
+    ('No numbers added yet.', 'Nenhum número adicionado ainda.'),
+    ('<span className="font-medium">Ping Command</span>', '<span className="font-medium">Comando ping</span>'),
+    ('Respond to {botConfig.prefix}ping', 'Responde a {botConfig.prefix}ping'),
+    ('<span className="font-medium">Uptime Command</span>', '<span className="font-medium">Comando uptime</span>'),
+    ('Respond to {botConfig.prefix}uptime', 'Responde a {botConfig.prefix}uptime'),
+    ('Save Bot Configuration', 'Salvar configuração do bot'),
+    ('Automation & Presence', 'Automação e presença'),
+    ('Advanced bot automation and presence customization.', 'Automação avançada do bot e personalização de presença.'),
+    ('<span className="font-medium">Always Online</span>', '<span className="font-medium">Sempre online</span>'),
+    ('Stay "Online" even when inactive.', 'Permanece "Online" mesmo quando inativo.'),
+    ('<span className="font-medium">Auto Read (Blue Ticks)</span>', '<span className="font-medium">Leitura automática (checks azuis)</span>'),
+    ('Automatically mark messages as read.', 'Marca mensagens como lidas automaticamente.'),
+    ('Welcome Message (Beta)', 'Mensagem de boas-vindas (beta)'),
+    ('placeholder="Hello! Welcome to our WhatsApp Bot. How can I help you today?"', 'placeholder="Olá! Bem-vindo ao nosso bot do WhatsApp. Como posso ajudar?"'),
+    ('Sent automatically to users when they message this bot for the first time.', 'Enviada automaticamente aos usuários quando eles enviam a primeira mensagem para este bot.'),
+    ('Save Automation Settings', 'Salvar configurações de automação'),
+    ('<CardTitle>Media & Stickers</CardTitle>', '<CardTitle>Mídia e figurinhas</CardTitle>'),
+    ('Configure how the bot handles media and sticker conversion.', 'Configure como o bot trata mídia e conversão de figurinhas.'),
+    ('<span className="font-medium">Image to Sticker</span>', '<span className="font-medium">Imagem para figurinha</span>'),
+    ('Auto-convert images', 'Converte imagens automaticamente'),
+    ('<span className="font-medium">Video to Sticker</span>', '<span className="font-medium">Vídeo para figurinha</span>'),
+    ('Auto-convert short videos', 'Converte vídeos curtos automaticamente'),
+    ('<Label>Max Sticker Video Duration: <strong>{botConfig.maxStickerDuration}s</strong></Label>', '<Label>Duração máxima do vídeo para figurinha: <strong>{botConfig.maxStickerDuration}s</strong></Label>'),
+    ('Maximum video duration (in seconds) allowed for sticker conversion.', 'Duração máxima do vídeo (em segundos) permitida para conversão em figurinha.'),
+    ('<Label>Remove.bg API Key (Optional)</Label>', '<Label>Chave de API do Remove.bg (opcional)</Label>'),
+    ('placeholder="Enter your Remove.bg API Key"', 'placeholder="Digite sua chave de API do Remove.bg"'),
+    ('Enables background removal for stickers (use <code className="bg-muted px-1 rounded">nobg</code> caption).', 'Ativa a remoção de fundo para figurinhas (use a legenda <code className="bg-muted px-1 rounded">nobg</code>).'),
+    ('Save Media Settings', 'Salvar configurações de mídia'),
+    ('Anti-Ban Protection (Beta)', 'Proteção anti-banimento (beta)'),
+    ('Prevent your WhatsApp number from being detected as spam or banned by adding intelligent random delays between outgoing messages. This applies to <strong>all</strong> actions: bot replies, auto-replies, broadcasts, scheduled messages, and API calls for this session.', 'Evita que seu número do WhatsApp seja detectado como spam ou banido adicionando atrasos aleatórios inteligentes entre mensagens enviadas. Aplica-se a <strong>todas</strong> as ações: respostas do bot, respostas automáticas, transmissões, mensagens agendadas e chamadas de API desta sessão.'),
+    ('<span className="font-semibold text-orange-700 dark:text-orange-400">Enable Anti-Spam Delay</span>', '<span className="font-semibold text-orange-700 dark:text-orange-400">Ativar atraso anti-spam</span>'),
+    ('When enabled, messages will be queued and sent with a random delay if the rate limit is reached. Messages are never rejected — only delayed.', 'Quando ativado, as mensagens serão enfileiradas e enviadas com um atraso aleatório se o limite de taxa for atingido. As mensagens nunca são rejeitadas — apenas atrasadas.'),
+    ('💡 How it works', '💡 Como funciona'),
+    ('The system tracks how many messages this session sends within a time window.\n                                            If the number of messages exceeds the <strong>threshold</strong> within the <strong>time window</strong>,\n                                            each subsequent message will be <strong>delayed</strong> by a random amount between <strong>Min</strong> and <strong>Max</strong> delay.\n                                            Once the time window resets (old messages expire), messages go back to normal speed.', 'O sistema rastreia quantas mensagens esta sessão envia dentro de uma janela de tempo.\n                                            Se o número de mensagens exceder o <strong>limite</strong> dentro da <strong>janela de tempo</strong>,\n                                            cada mensagem seguinte será <strong>atrasada</strong> por um valor aleatório entre o atraso <strong>Mín</strong> e <strong>Máx</strong>.\n                                            Quando a janela de tempo reinicia (mensagens antigas expiram), as mensagens voltam à velocidade normal.'),
+    ('<strong>Example:</strong> With threshold = <strong>{botConfig.spamLimit}</strong> and window = <strong>{botConfig.spamInterval}s</strong> →\n                                            the first {botConfig.spamLimit} messages within {botConfig.spamInterval} seconds are sent instantly.\n                                            Message #{botConfig.spamLimit + 1} and beyond will be delayed by {botConfig.spamDelayMin}ms–{botConfig.spamDelayMax}ms each.', '<strong>Exemplo:</strong> com limite = <strong>{botConfig.spamLimit}</strong> e janela = <strong>{botConfig.spamInterval}s</strong> →\n                                            as primeiras {botConfig.spamLimit} mensagens dentro de {botConfig.spamInterval} segundos são enviadas instantaneamente.\n                                            A mensagem #{botConfig.spamLimit + 1} em diante será atrasada em {botConfig.spamDelayMin}ms–{botConfig.spamDelayMax}ms cada.'),
+    ('<Label className="font-semibold">Messages Threshold</Label>', '<Label className="font-semibold">Limite de mensagens</Label>'),
+    ('Number of messages allowed at full speed before delay kicks in.', 'Número de mensagens permitidas em velocidade total antes do atraso entrar em ação.'),
+    (' Lower = safer but slower.</span>', ' Menor = mais seguro, mas mais lento.</span>'),
+    ('<Label className="font-semibold">Time Window (Seconds)</Label>', '<Label className="font-semibold">Janela de tempo (segundos)</Label>'),
+    ('The rolling window to count messages. After this time passes, the counter resets naturally.', 'A janela móvel para contar mensagens. Após esse tempo, o contador reinicia naturalmente.'),
+    (' Longer = more conservative.</span>', ' Maior = mais conservador.</span>'),
+    ('<Label className="font-semibold">Min Delay (ms)</Label>', '<Label className="font-semibold">Atraso mínimo (ms)</Label>'),
+    ('Minimum random delay applied. 1000ms = 1 second.', 'Atraso aleatório mínimo aplicado. 1000ms = 1 segundo.'),
+    ('<Label className="font-semibold">Max Delay (ms)</Label>', '<Label className="font-semibold">Atraso máximo (ms)</Label>'),
+    ('Maximum random delay applied. 3000ms = 3 seconds.', 'Atraso aleatório máximo aplicado. 3000ms = 3 segundos.'),
+    ('⚠️ <strong>Recommended safe settings:</strong> Threshold <strong>5</strong>, Window <strong>10s</strong>, Delay <strong>1000–3000ms</strong>.\n                                            For high-volume broadcasts, use Threshold <strong>3</strong> with Delay <strong>2000–5000ms</strong>.', '⚠️ <strong>Configurações seguras recomendadas:</strong> limite <strong>5</strong>, janela <strong>10s</strong>, atraso <strong>1000–3000ms</strong>.\n                                            Para transmissões de alto volume, use limite <strong>3</strong> com atraso <strong>2000–5000ms</strong>.'),
+    ('Save Protection Settings', 'Salvar configurações de proteção'),
+    ('<CardTitle>Privacy & Utility</CardTitle>', '<CardTitle>Privacidade e utilidades</CardTitle>'),
+    ('Configure ghost mode and other features for your active session.', 'Configure o modo fantasma e outros recursos da sua sessão ativa.'),
+    ('<span>Ghost Mode</span>', '<span>Modo fantasma</span>'),
+    ('View status and read messages without sending blue ticks.', 'Visualiza status e lê mensagens sem enviar checks azuis.'),
+    ('<span>Anti-Delete</span>', '<span>Anti-exclusão</span>'),
+    ('Keep messages even if the sender deletes them for everyone.', 'Mantém as mensagens mesmo que o remetente as exclua para todos.'),
+    ('Save Privacy Settings', 'Salvar configurações de privacidade'),
+])

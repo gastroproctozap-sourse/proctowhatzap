@@ -1,0 +1,11 @@
+﻿import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { loadEnvConfig } = require("@next/env");
+loadEnvConfig(process.cwd(), "development");
+const { getSyncStates } = await import("../../src/lib/clinic/agenda-store.ts");
+const { store, scope } = await import("../../src/lib/supabase/store.ts");
+const states = await getSyncStates();
+for (const s of states.filter(x => x.source === "XCLINIC")) console.log(s.entity, s.last_status, s.records_count, s.last_success_at);
+const slots = await store<any[]>(`clinic_slots?${scope({ select: "id,source,status,starts_at,professional_id", source: "eq.XCLINIC", starts_at: "gte.2026-12-04T00:00:00-03:00", starts_at: "lt.2026-12-05T00:00:00-03:00", limit: "5" })}`, { method: "GET" }).catch(e => ({ err: String(e) }));
+console.log("TODAY_SLOTS:", JSON.stringify(slots).slice(0, 1200));
+await new Promise(r => setTimeout(r, 100)); process.exit(0);

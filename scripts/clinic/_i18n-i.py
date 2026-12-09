@@ -1,0 +1,92 @@
+import io
+
+def patch(p, pairs):
+    s = io.open(p, encoding='utf-8').read()
+    miss = []
+    for a, b in pairs:
+        if a not in s:
+            miss.append(a)
+            continue
+        s = s.replace(a, b)
+    io.open(p, 'w', encoding='utf-8').write(s)
+    print(p, 'done', len(miss))
+    for m in miss:
+        print('  MISS:', m[:90])
+
+patch('src/app/dashboard/scheduler/page.tsx', [
+    ('toast.error("Failed to fetch scheduled messages")', 'toast.error("Falha ao buscar mensagens agendadas")'),
+    ('toast.error("System timezone is unavailable. Retry loading timezone settings before editing schedules.")', 'toast.error("O fuso horário do sistema está indisponível. Tente carregar as configurações de fuso horário novamente antes de editar agendamentos.")'),
+    ('toast.error("System timezone is unavailable. Retry loading timezone settings before scheduling.")', 'toast.error("O fuso horário do sistema está indisponível. Tente carregar as configurações de fuso horário novamente antes de agendar.")'),
+    ('toast.error("Please fill required fields (JID, Content/Media)")', 'toast.error("Preencha os campos obrigatórios (JID, conteúdo/mídia)")'),
+    ('toast.error("Please specify a Time of Day")', 'toast.error("Especifique um horário do dia")'),
+    ('toast.error("Please specify Send At")', 'toast.error("Especifique a data/hora de envio")'),
+    ('toast.success("Message scheduled")', 'toast.success("Mensagem agendada")'),
+    ('toast.error("Failed to schedule message")', 'toast.error("Falha ao agendar a mensagem")'),
+    ('toast.error("An error occurred")', 'toast.error("Ocorreu um erro")'),
+    ('toast.error("Please fill required fields")', 'toast.error("Preencha os campos obrigatórios")'),
+    ('toast.success("Schedule updated")', 'toast.success("Agendamento atualizado")'),
+    ('toast.error("Failed to update schedule")', 'toast.error("Falha ao atualizar o agendamento")'),
+    ('toast.success("Schedule deleted")', 'toast.success("Agendamento excluído")'),
+    ('toast.error("Failed to delete schedule")', 'toast.error("Falha ao excluir o agendamento")'),
+    ('<Label className="font-semibold text-base">Schedule Type</Label>', '<Label className="font-semibold text-base">Tipo de agendamento</Label>'),
+    ('<Label htmlFor={`r-once-${type}`}>One-time</Label>', '<Label htmlFor={`r-once-${type}`}>Uma vez</Label>'),
+    ('<Label htmlFor={`r-rec-${type}`}>Recurring</Label>', '<Label htmlFor={`r-rec-${type}`}>Recorrente</Label>'),
+    ('<Label>Send At (Date & Time)</Label>', '<Label>Enviar em (data e hora)</Label>'),
+    ('The exact date and time this message will be sent.', 'A data e hora exatas em que esta mensagem será enviada.'),
+    ('<Label className="font-medium">Repeat Interval</Label>', '<Label className="font-medium">Intervalo de repetição</Label>'),
+    ('<SelectItem value="minutes">Every X Minutes</SelectItem>', '<SelectItem value="minutes">A cada X minutos</SelectItem>'),
+    ('<SelectItem value="hours">Every X Hours</SelectItem>', '<SelectItem value="hours">A cada X horas</SelectItem>'),
+    ('<SelectItem value="days">Specific Days of Week</SelectItem>', '<SelectItem value="days">Dias específicos da semana</SelectItem>'),
+    ('<SelectItem value="cron">Custom Cron</SelectItem>', '<SelectItem value="cron">Cron personalizado</SelectItem>'),
+    ('<Label>Every</Label>', '<Label>A cada</Label>'),
+    ('<Label>Minutes</Label>', '<Label>Minutos</Label>'),
+    ('<Label>Hours</Label>', '<Label>Horas</Label>'),
+    ('<Label>Select Days</Label>', '<Label>Selecionar dias</Label>'),
+    ("['Sun','Mon','Tue','Wed','Thu','Fri','Sat']", "['Dom','Seg','Ter','Qua','Qui','Sex','Sáb']"),
+    ('<Label>Time of Day</Label>', '<Label>Horário do dia</Label>'),
+    ('<Label>Cron Expression</Label>', '<Label>Expressão cron</Label>'),
+    ('The schedule will be evaluated starting from the current time.', 'O agendamento será avaliado a partir do momento atual.'),
+    ('<CalendarClock className="h-5 w-5 sm:h-6 sm:w-6" /> Scheduler', '<CalendarClock className="h-5 w-5 sm:h-6 sm:w-6" /> Agendador'),
+    ('Could not load a valid system timezone. Scheduling and editing are blocked until settings are available.', 'Não foi possível carregar um fuso horário válido do sistema. O agendamento e a edição ficam bloqueados até que as configurações estejam disponíveis.'),
+    ('placeholder="Search schedules..."', 'placeholder="Buscar agendamentos..."'),
+    ('<CardTitle>Schedule New Message</CardTitle>', '<CardTitle>Agendar nova mensagem</CardTitle>'),
+    ('<Label>Recipient JID</Label>', '<Label>JID do destinatário</Label>'),
+    ('<Label htmlFor="new-personal" className="cursor-pointer">Personal</Label>', '<Label htmlFor="new-personal" className="cursor-pointer">Pessoal</Label>'),
+    ('<Label htmlFor="new-group" className="cursor-pointer">Group</Label>', '<Label htmlFor="new-group" className="cursor-pointer">Grupo</Label>'),
+    ('<Label htmlFor="new-newsletter" className="cursor-pointer">Newsletter</Label>', '<Label htmlFor="new-newsletter" className="cursor-pointer">Canal</Label>'),
+    ('placeholder={newJidType === \'group\' ? "120363... (Group ID)" : newJidType === \'newsletter\' ? "120363... (Channel ID)" : "62812345678"}', 'placeholder={newJidType === \'group\' ? "120363... (ID do grupo)" : newJidType === \'newsletter\' ? "120363... (ID do canal)" : "62812345678"}'),
+    ('<Label>Message (Optional)</Label>', '<Label>Mensagem (opcional)</Label>'),
+    ('placeholder="Hello!"', 'placeholder="Olá!"'),
+    ('<Label>Media URL (Optional)</Label>', '<Label>URL da mídia (opcional)</Label>'),
+    ('placeholder="https://..."', 'placeholder="https://..."'),
+    ('<Label>Media Type</Label>', '<Label>Tipo de mídia</Label>'),
+    ('<SelectItem value="image">Image</SelectItem>', '<SelectItem value="image">Imagem</SelectItem>'),
+    ('<SelectItem value="video">Video</SelectItem>', '<SelectItem value="video">Vídeo</SelectItem>'),
+    ('<SelectItem value="document">Document</SelectItem>', '<SelectItem value="document">Documento</SelectItem>'),
+    ('>Cancel</Button>', '>Cancelar</Button>'),
+    ('>Schedule</Button>', '>Agendar</Button>'),
+    ('<TabsTrigger value="pending">Pending Queue</TabsTrigger>', '<TabsTrigger value="pending">Fila de pendentes</TabsTrigger>'),
+    ('<TabsTrigger value="history">History Logs</TabsTrigger>', '<TabsTrigger value="history">Histórico</TabsTrigger>'),
+    ('<div className="text-center p-8">Loading...</div>', '<div className="text-center p-8">Carregando...</div>'),
+    ('No pending messages.', 'Nenhuma mensagem pendente.'),
+    ('No history found.', 'Nenhum histórico encontrado.'),
+    ('>Group</span>', '>Grupo</span>'),
+    ('>Channel</span>', '>Canal</span>'),
+    ('>Recurring</span>', '>Recorrente</span>'),
+    ('Next Run:', 'Próxima execução:'),
+    ('"Timezone unavailable"', '"Fuso horário indisponível"'),
+    ('>Edit</Button>', '>Editar</Button>'),
+    ('<CheckCircle2 className="w-3 h-3"/> Sent</span>', '<CheckCircle2 className="w-3 h-3"/> Enviada</span>'),
+    ('<XCircle className="w-3 h-3"/> Failed</span>', '<XCircle className="w-3 h-3"/> Falhou</span>'),
+    ('Processed:', 'Processada:'),
+    ('<AlertDialogTitle>Delete Record?</AlertDialogTitle>', '<AlertDialogTitle>Excluir registro?</AlertDialogTitle>'),
+    ('Are you sure you want to delete this schedule record?', 'Tem certeza de que deseja excluir este registro de agendamento?'),
+    ('<AlertDialogCancel>Cancel</AlertDialogCancel>', '<AlertDialogCancel>Cancelar</AlertDialogCancel>'),
+    ('>Delete</AlertDialogAction>', '>Excluir</AlertDialogAction>'),
+    ('<DialogTitle>Edit Schedule</DialogTitle>', '<DialogTitle>Editar agendamento</DialogTitle>'),
+    ('<Label htmlFor="edit-personal" className="cursor-pointer">Personal</Label>', '<Label htmlFor="edit-personal" className="cursor-pointer">Pessoal</Label>'),
+    ('<Label htmlFor="edit-group" className="cursor-pointer">Group</Label>', '<Label htmlFor="edit-group" className="cursor-pointer">Grupo</Label>'),
+    ('<Label htmlFor="edit-newsletter" className="cursor-pointer">Newsletter</Label>', '<Label htmlFor="edit-newsletter" className="cursor-pointer">Canal</Label>'),
+    ('placeholder={editJidType === \'group\' ? "120363... (Group ID)" : editJidType === \'newsletter\' ? "120363... (Channel ID)" : "62812345678"}', 'placeholder={editJidType === \'group\' ? "120363... (ID do grupo)" : editJidType === \'newsletter\' ? "120363... (ID do canal)" : "62812345678"}'),
+    ('"Save Changes"}</Button>', '"Salvar alterações"}</Button>'),
+])

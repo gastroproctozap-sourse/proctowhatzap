@@ -1,0 +1,68 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.npm-cache/
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# media files (downloaded by app)
+/data/media/*
+!/data/media/.gitkeep
+/public/media/*
+server.log
+/logs/
+/data/whatsapp-ai/
+
+# dumps e backups de dados da clínica (não versionar)
+/data/migration-backups/
+/data/supabase-backup-pre-dynamic-agenda/
+/data/_export-test.json
+/data/prof-removal-*.json
+/.journal/
+
+# artefatos locais de diagnóstico e exportação (não versionar)
+/script.sql
+/script_xclinic_homologacao.sql
+/log_xclinic_homologacao.txt
+/ts_errors*.log
+/C??Users*
+/C??whatzap*
+/*.log
+/*.txt

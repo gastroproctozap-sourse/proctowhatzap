@@ -1,0 +1,11 @@
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { loadEnvConfig } = require("@next/env");
+loadEnvConfig(process.cwd(), "development");
+const { PrismaClient } = await import("@prisma/client");
+const prisma = new PrismaClient();
+const a = await prisma.message.aggregate({ _max: { timestamp: true } });
+console.log("max msg:", a._max.timestamp);
+const s = await prisma.whatsAppSession.findMany({ orderBy: { updatedAt: "desc" }, take: 6 });
+for (const x of s) console.log(x.id, x.status, x.updatedAt);
+await prisma.$disconnect();

@@ -1,0 +1,10 @@
+﻿import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { loadEnvConfig } = require("@next/env");
+loadEnvConfig(process.cwd(), "development");
+const { store, scope } = await import("../../src/lib/supabase/store.ts");
+const appts = await store<any[]>(`clinic_appointments?${scope({ select: "id,status,source,source_appointment_key,slot_id,patient_id", limit: "10" })}`, { method: "GET" }).catch(e => ({ err: String(e) }));
+console.log("APPTS:", JSON.stringify(appts).slice(0, 1500));
+const evs = await store<any[]>(`clinic_attendance_results?${scope({ select: "result,idempotency_key,request_id,created_at", order: "created_at.desc", limit: "20" })}`, { method: "GET" }).catch(e => ({ err: String(e) }));
+console.log("EVENTS:", JSON.stringify(evs).slice(0, 2500));
+await new Promise(r => setTimeout(r, 100)); process.exit(0);

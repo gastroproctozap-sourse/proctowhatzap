@@ -1,0 +1,11 @@
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { loadEnvConfig } = require("@next/env");
+loadEnvConfig(process.cwd(), "development");
+const { PrismaClient } = await import("@prisma/client");
+const prisma = new PrismaClient();
+const a = await prisma.message.aggregate({ _max: { createdAt: true } });
+console.log("max createdAt:", a._max.createdAt);
+const recent = await prisma.message.findMany({ orderBy: { createdAt: "desc" }, take: 15, select: { remoteJid: true, fromMe: true, content: true, timestamp: true, createdAt: true } });
+for (const m of recent) console.log(m.createdAt.toISOString(), "| ts:", m.timestamp.toISOString(), "|", m.remoteJid, "|", m.fromMe ? "BOT" : "USER", "|", (m.content || "").slice(0, 120).replace(/\n/g, " "));
+await prisma.$disconnect();

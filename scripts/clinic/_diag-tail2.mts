@@ -1,0 +1,10 @@
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { loadEnvConfig } = require("@next/env");
+loadEnvConfig(process.cwd(), "development");
+const { PrismaClient } = await import("@prisma/client");
+const prisma = new PrismaClient();
+const msgs = await prisma.message.findMany({ orderBy: { timestamp: "desc" }, take: 8, select: { remoteJid: true, senderJid: true, pushName: true, fromMe: true, content: true, timestamp: true } });
+console.log("agora UTC:", new Date().toISOString());
+for (const m of msgs) console.log(m.timestamp.toISOString(), "|", m.remoteJid, "|", m.senderJid, "|", m.pushName, "|", m.fromMe ? "BOT" : "USER", "|", (m.content || "").slice(0, 100).replace(/\n/g, " "));
+await prisma.$disconnect();
