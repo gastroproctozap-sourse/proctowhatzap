@@ -611,7 +611,12 @@ let syncTimer: ReturnType<typeof setInterval> | null = null;
 let initialTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function clinicSyncEnabled(): boolean {
-  return storeConfigured() && !isControlledTestMode() && !isIsolatedDevMode();
+  // A sincronização roda no serviço dedicado (sincronizacao-banco).
+  // Este app só sincroniza se CLINIC_SYNC_ENABLED=true for definido
+  // explicitamente — evita sync duplicado e falhas no Railway, onde
+  // o SQL Server local é inalcançável.
+  return process.env.CLINIC_SYNC_ENABLED === "true"
+    && storeConfigured() && !isControlledTestMode() && !isIsolatedDevMode();
 }
 
 export function initClinicSync(intervalMinutes = 15): void {
