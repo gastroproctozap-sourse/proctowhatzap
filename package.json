@@ -3,6 +3,9 @@
   "version": "1.6.4",
   "private": false,
   "license": "MIT",
+  "engines": {
+    "node": ">=20 <25"
+  },
   "scripts": {
     "dev": "node --import tsx scripts/next-server-bootstrap.mjs development",
     "build": "next build",
