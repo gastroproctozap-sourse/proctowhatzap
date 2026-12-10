@@ -1,4 +1,4 @@
-FROM node:26-alpine AS builder
+FROM node:24-alpine AS builder
 RUN apk add --no-cache openssl ca-certificates
 WORKDIR /app
 
@@ -17,7 +17,7 @@ RUN npx prisma generate && npm run build
 RUN npm prune --omit=dev
 
 # Production image
-FROM node:26-alpine AS runner
+FROM node:24-alpine AS runner
 RUN apk add --no-cache openssl ca-certificates
 WORKDIR /app
 
@@ -35,4 +35,4 @@ ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 EXPOSE 3000
 
-CMD ["sh", "-c", "if [ -n \"$ADMIN_EMAIL\" ] && [ -n \"$ADMIN_PASSWORD\" ]; then node scripts/setup-admin.js \"$ADMIN_EMAIL\" \"$ADMIN_PASSWORD\"; fi; exec node node_modules/tsx/dist/cli.mjs src/server/index.ts"]
+CMD ["sh", "-c", "if [ -n \"$ADMIN_EMAIL\" ] && [ -n \"$ADMIN_PASSWORD\" ]; then node scripts/setup-admin.js \"$ADMIN_EMAIL\" \"$ADMIN_PASSWORD\"; fi; exec node --import tsx scripts/next-server-bootstrap.mjs production"]
