@@ -654,7 +654,16 @@ export function clinicConfirmationEnabled(): boolean {
 }
 
 export function initClinicConfirmation(intervalMinutes?: number): void {
-  if (confirmationTimer || !clinicConfirmationEnabled()) return;
+  if (confirmationTimer) return;
+  if (!clinicConfirmationEnabled()) {
+    logger.info("ClinicConfirm", "pipeline desabilitado", {
+      autoConfirm: clinicAutoConfirmEnabled(),
+      storeConfigured: storeConfigured(),
+      testMode: isControlledTestMode(),
+      isolatedDev: isIsolatedDevMode(),
+    });
+    return;
+  }
   const minutes = intervalMinutes
     ?? Math.max(Number(process.env.CLINIC_CONFIRM_INTERVAL_MINUTES) || 5, 1);
   const run = () => { void runConfirmationPipeline().catch(() => {}); };
