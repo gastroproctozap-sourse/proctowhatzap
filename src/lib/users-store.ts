@@ -53,25 +53,70 @@ function eq(value: string) {
     return encodeURIComponent(value);
 }
 
+// Garante que o usuário do Supabase tenha a linha-espelho no MySQL.
+// MySQL `user` permanece por causa das FKs (session, webhook, notification,
+// sessionaccess, conversationattendance). Chamado de forma lazy pelos finders:
+// se o espelho não existir, é recriado na primeira leitura do usuário.
+// Falhas são logadas e nunca quebram a leitura do Supabase (fonte de verdade).
+export async function ensureMySqlUserMirror(user: AppUser): Promise<void> {
+    try {
+        if (!user.password) return;
+        const existing = await prisma.user.findUnique({
+            where: { id: user.id },
+            select: { id: true },
+        });
+        if (existing) return;
+        await prisma.user.upsert({
+            where: { id: user.id },
+            create: {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                password: user.password,
+                role: user.role,
+                apiKey: user.apiKey,
+                createdAt: new Date(user.createdAt),
+                updatedAt: new Date(user.updatedAt),
+            },
+            update: {
+                name: user.name,
+                email: user.email,
+                password: user.password,
+                role: user.role,
+                apiKey: user.apiKey,
+                updatedAt: new Date(user.updatedAt),
+            },
+        });
+        logger.info("Users", `Espelho MySQL criado para ${user.email}`);
+    } catch (error) {
+        logger.error("Users", "Falha ao garantir espelho MySQL do usuário:", error);
+    }
+}
+
+function touchMirror(user: AppUser | null): AppUser | null {
+    if (user) void ensureMySqlUserMirror(user);
+    return user;
+}
+
 export async function findAppUserById(id: string): Promise<AppUser | null> {
     const rows = await store<AppUserRow[]>(
         `app_users?select=${USER_SELECT}&id=eq.${eq(id)}&limit=1`
     );
-    return rows[0] ? toAppUser(rows[0]) : null;
+    return touchMirror(rows[0] ? toAppUser(rows[0]) : null);
 }
 
 export async function findAppUserByEmail(email: string): Promise<AppUser | null> {
     const rows = await store<AppUserRow[]>(
         `app_users?select=${USER_SELECT}&email=eq.${eq(email)}&limit=1`
     );
-    return rows[0] ? toAppUser(rows[0]) : null;
+    return touchMirror(rows[0] ? toAppUser(rows[0]) : null);
 }
 
 export async function findAppUserByApiKey(apiKey: string): Promise<AppUser | null> {
     const rows = await store<AppUserRow[]>(
         `app_users?select=${USER_SELECT}&api_key=eq.${eq(apiKey)}&limit=1`
     );
-    return rows[0] ? toAppUser(rows[0]) : null;
+    return touchMirror(rows[0] ? toAppUser(rows[0]) : null);
 }
 
 export async function listAppUsers(): Promise<AppUser[]> {
@@ -79,6 +124,24 @@ export async function listAppUsers(): Promise<AppUser[]> {
         `app_users?select=${LIST_SELECT}&order=created_at.desc`
     );
     return rows.map(row => toAppUser({ ...row, password: "" }, false));
+}
+
+// Backfill: espelha TODOS os app_users do Supabase no MySQL.
+// Usado por scripts/mirror-app-users-to-mysql.ts em setups novos (ex.: Railway).
+export async function mirrorAllAppUsersToMysql(): Promise<{ mirrored: number; failed: number }> {
+    const rows = await store<AppUserRow[]>(`app_users?select=${USER_SELECT}`);
+    let mirrored = 0;
+    let failed = 0;
+    for (const row of rows) {
+        try {
+            await mirrorToMysql(row);
+            mirrored++;
+        } catch (error) {
+            failed++;
+            logger.error("Users", `Falha ao espelhar ${row.email} no MySQL:`, error);
+        }
+    }
+    return { mirrored, failed };
 }
 
 async function mirrorToMysql(row: AppUserRow): Promise<void> {
