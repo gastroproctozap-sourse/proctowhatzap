@@ -13,7 +13,7 @@ import {
   type CatalogKind,
 } from "./agenda-store";
 import { isControlledTestMode, isIsolatedDevMode } from "../runtime-mode";
-import { runConfirmationPipeline, runPendingConfirmationQueue } from "./confirmation-service";
+import { clinicAutoConfirmEnabled, runConfirmationPipeline, runPendingConfirmationQueue } from "./confirmation-service";
 
 // ============================================================
 // sync-service.ts — SQL Server xsql (XClinic) → Supabase
@@ -635,4 +635,39 @@ export function stopClinicSync(): void {
   if (syncTimer) clearInterval(syncTimer);
   initialTimer = null;
   syncTimer = null;
+}
+
+// ------------------------------------------------------------
+// Confirmações WhatsApp — desacopladas do sync SQL Server.
+// A conciliação lê clinic_* do Supabase (já alimentado pelo
+// serviço dedicado) e o envio usa a sessão WhatsApp DESTE app.
+// Roda em qualquer ambiente com Supabase + flag
+// CLINIC_WA_AUTO_CONFIRM=true; sem a sessão dona do pedido o item
+// fica pendente sem consumir tentativa (retry no próximo ciclo).
+// ------------------------------------------------------------
+let confirmationTimer: ReturnType<typeof setInterval> | null = null;
+let confirmationInitialTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function clinicConfirmationEnabled(): boolean {
+  return clinicAutoConfirmEnabled()
+    && storeConfigured() && !isControlledTestMode() && !isIsolatedDevMode();
+}
+
+export function initClinicConfirmation(intervalMinutes?: number): void {
+  if (confirmationTimer || !clinicConfirmationEnabled()) return;
+  const minutes = intervalMinutes
+    ?? Math.max(Number(process.env.CLINIC_CONFIRM_INTERVAL_MINUTES) || 5, 1);
+  const run = () => { void runConfirmationPipeline().catch(() => {}); };
+  confirmationInitialTimer = setTimeout(run, 45_000);
+  confirmationInitialTimer.unref?.();
+  confirmationTimer = setInterval(run, minutes * 60_000);
+  confirmationTimer.unref?.();
+  logger.info("ClinicConfirm", `confirmações agendadas a cada ${minutes}min`);
+}
+
+export function stopClinicConfirmation(): void {
+  if (confirmationInitialTimer) clearTimeout(confirmationInitialTimer);
+  if (confirmationTimer) clearInterval(confirmationTimer);
+  confirmationInitialTimer = null;
+  confirmationTimer = null;
 }

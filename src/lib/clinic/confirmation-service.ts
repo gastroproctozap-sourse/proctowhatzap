@@ -444,12 +444,16 @@ export async function processConfirmationQueue(deps: ConfirmationDeps): Promise<
       }).catch(() => {});
       out.sent++;
     } catch (e) {
-      const uncertain = /UNKNOWN|uncertain/i.test(e instanceof Error ? e.message : String(e));
+      const msg = e instanceof Error ? e.message : String(e);
+      // Sessão WhatsApp ausente neste app (ex.: pedido pertence a outra
+      // instância): transitório — não registra evento nem consome tentativa.
+      if (msg === "whatsapp_session_unavailable") { out.pending++; continue; }
+      const uncertain = /UNKNOWN|uncertain/i.test(msg);
       await deps.recordEvent({
         requestId: p.requestId,
         result: uncertain ? "CONFIRMATION_SEND_UNKNOWN" : "CONFIRMATION_SEND_FAILED",
         idempotencyKey: `${key}:send:${attempt}:${uncertain ? "unknown" : "failed"}`,
-        payload: { attempt, error: e instanceof Error ? e.message : String(e), stage: uncertain ? "unknown" : "failed" },
+        payload: { attempt, error: msg, stage: uncertain ? "unknown" : "failed" },
       }).catch(() => {});
       if (uncertain) out.pending++; else out.failed++;
     }

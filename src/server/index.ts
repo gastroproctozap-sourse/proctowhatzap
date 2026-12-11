@@ -65,12 +65,15 @@ app.prepare().then(async () => {
 
   await runOutsideControlledMode(restrictedStartup, async () => {
     const { initScheduler } = await import("../lib/cron");
-    const { initClinicSync } = await import("../lib/clinic/sync-service");
+    const { initClinicSync, initClinicConfirmation } = await import("../lib/clinic/sync-service");
     await waManager.loadSessions();
     initScheduler();
     // Sincronização SQL Server → Supabase roda no servidor local da clínica
     // (único com acesso à rede do SQL Server); nunca exposta à internet.
     initClinicSync();
+    // Conciliação/confirmação WhatsApp roda aqui: depende só de Supabase
+    // + sessão WhatsApp local, não do SQL Server.
+    initClinicConfirmation();
   });
 
   // Cloudflare 520 Fix: increase keep-alive timeout so Node doesn't kill idle connections that Cloudflare expects to reuse
