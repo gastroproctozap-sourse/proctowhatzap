@@ -91,10 +91,10 @@ export class ChatService {
             type: string;
         }>>(`
             SELECT m1.remoteJid, m1.content, m1.timestamp, m1.type
-            FROM \`Message\` m1
+            FROM \`message\` m1
             INNER JOIN (
                 SELECT remoteJid, MAX(timestamp) as max_ts
-                FROM \`Message\`
+                FROM \`message\`
                 WHERE sessionId = ?
                 ${allowedJids && exactJidsOnly ? `AND BINARY remoteJid IN (${allowedJids.map(() => "?").join(",")})` : ""}
                 GROUP BY remoteJid
