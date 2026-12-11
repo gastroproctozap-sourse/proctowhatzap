@@ -626,7 +626,8 @@ export async function sendMediaMessage(formData: FormData) {
                         && sendAuthorization.value.allowed,
                 },
             };
-        } catch {
+        } catch (error) {
+            console.error("getAttendanceStatus error:", error);
             return { ok: false as const, error: "ATTENDANCE_UNAVAILABLE" };
         }
     }
@@ -984,6 +985,7 @@ export async function sendMediaMessage(formData: FormData) {
             });
             return result;
         } catch (error) {
+            console.error("changeAttendance error:", error);
             return { ok: false as const, error: error instanceof Error && error.message === "ATTENDANCE_HISTORY_KEY_UNAVAILABLE"
                 ? "ATTENDANCE_HISTORY_KEY_UNAVAILABLE" : "ATTENDANCE_UNAVAILABLE" };
         }
