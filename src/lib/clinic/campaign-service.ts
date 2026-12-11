@@ -649,7 +649,10 @@ export async function dispatchCampaign(
       continue;
     }
     try {
-      const fp = `${campaign.id}|${r.id}|${r.jid}|${finalText}`;
+      // Fingerprint estável por mensagem: NÃO inclui recipient.id —
+      // recoleta do mesmo agendamento gera novo recipient com a mesma
+      // idempotency_key e o journal rejeitaria como conflito.
+      const fp = `${campaign.id}|${r.jid}|${finalText}`;
       await deps.sendWhatsApp({
         sessionId,
         jid: r.jid as string,
@@ -670,6 +673,9 @@ export async function dispatchCampaign(
       sentRecent.push(now.getTime());
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      // Sessão WhatsApp ausente neste app (campanha pertence a outra
+      // instância): transitório — não incrementa attempts nem falha.
+      if (msg === "whatsapp_session_unavailable") { out.skipped++; continue; }
       const uncertain = /UNKNOWN|uncertain/i.test(msg);
       const attempts = r.attempts + 1;
       const exhausted = attempts >= config.maxAttempts || config.failurePolicy === "skip";
