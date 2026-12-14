@@ -1,0 +1,617 @@
+Documentos mapeados: 14/14
+[90m16:11:20[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "A resposta inteira é sustentada pela fonte indicada e não contém divergências."
+}
+
+Q: quais convênios a clínica aceita?
+   gold: {"CONVÊNIO":2} | docs: CONVÊNIO | SOBRE A CLINICA | VALOR DE CONSULTAS | DR ACÁCIO | VALOR DE EXAMES
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.662 sel=4 1227ms → LLM
+   resp: A Clínica Procto Gastro aceita os seguintes convênios: UNIMEDE, BRADESCO SAÚDE e GEAP [1]. Se precisar de mais alguma informação, estou à di
+[90m16:11:22[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "rejected",
+  "deterministicOk": false,
+  "usedSources": [],
+  "sourceVersions": [],
+  "reason": "a resposta não possui suporte nas fontes aprovadas"
+}
+
+Q: vocês atendem unimed?
+   gold: {"CONVÊNIO":2} | docs: CONVÊNIO | VALOR DE CONSULTAS | SOBRE A CLINICA | VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA | PH METRIA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.515 sel=4 847ms → fallback-LLM
+   resp: Não consegui confirmar essa informação nas fontes aprovadas. A recepção precisa verificar; solicite atendimento humano para essa dúvida.
+[90m16:11:25[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "A resposta está inteiramente sustentada pela fonte indicada."
+}
+
+Q: tem convênio? quais planos?
+   gold: {"CONVÊNIO":2} | docs: CONVÊNIO | VALOR DE CONSULTAS | SOBRE A CLINICA | VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=5 top=0.656 sel=4 667ms → LLM
+   resp: Sim, temos convênios. Aceitamos os seguintes planos: UNIMEDE, BRADESCO SAÚDE e GEAP [1]. Se precisar de mais informações, é só avisar!
+[90m16:11:28[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "rejected",
+  "deterministicOk": false,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "A resposta não menciona se há ou não atendimento ao convênio Amil, o que contradiz a informação dada."
+}
+
+Q: atende amil?  [AMIL não está na lista — resposta correta é citar a lista]
+   gold: {"CONVÊNIO":1} | docs: CONVÊNIO | VALOR DE CONSULTAS | VALOR DE EXAMES | SOBRE A CLINICA | ENDEREÇO
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=5 top=0.383 sel=4 576ms → fallback-LLM
+   resp: Não consegui confirmar essa informação nas fontes aprovadas. A recepção precisa verificar; solicite atendimento humano para essa dúvida.
+[90m16:11:31[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "A resposta é sustentada pelas fontes, confirmando que o GEAP é um convênio aceito na Clínica Proctogastro."
+}
+
+Q: qual convênio é o geap?
+   gold: {"CONVÊNIO":2} | docs: CONVÊNIO
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=1 top=0.547 sel=1 894ms → LLM
+   resp: O GEAP é um plano de saúde que oferece cobertura para diversas áreas de saúde, incluindo consultas e exames. Na Clínica Proctogastro, o GEAP
+[90m16:11:35[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1,
+    3
+  ],
+  "sourceVersions": [
+    1,
+    1
+  ],
+  "reason": "A resposta apresenta informações corretas sobre o Dr. Acácio Centeno e sua posição na clínica, que são sustentadas pelas fontes."
+}
+
+Q: quem é o médico da clínica?
+   gold: {"DR ACÁCIO":2,"SOBRE A CLINICA":1} | docs: SOBRE A CLINICA | DR ACÁCIO | VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | ENDEREÇO
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=0.80 | chunks=6 top=0.558 sel=4 573ms → LLM
+   resp: A Clínica Procto Gastro conta com o Dr. Acácio Centeno, que é o Diretor Clínico. Ele é membro titular do Colégio Brasileiro de Cirurgiões e 
+[90m16:11:38[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1,
+    2
+  ],
+  "sourceVersions": [
+    1,
+    1
+  ],
+  "reason": "todas as especialidades mencionadas na resposta estão presentes nas fontes aprovadas e correspondem exatamente ao que foi solicitado."
+}
+
+Q: quais médicos atendem na proctogastro?
+   gold: {"DR ACÁCIO":2,"SOBRE A CLINICA":1} | docs: SOBRE A CLINICA | PREÇO GASTROENTEROLOGIA | ENDEREÇO | DR ACÁCIO | ORIENTAÇÕES APÓS EXAME
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=0.63 | chunks=6 top=0.706 sel=4 648ms → LLM
+   resp: Na Clínica Procto Gastro, atendem especialistas nas seguintes áreas:  - **Gastroenterologia**: diagnóstico e tratamento clínico das doenças 
+
+Q: o Dr Acácio é gastroenterologista?
+   gold: {"DR ACÁCIO":2} | docs: DR ACÁCIO | SOBRE A CLINICA | VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | ENDEREÇO
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.773 sel=4 856ms → direto
+   resp: Dr. Acácio Centeno – Nascido em Belém do Pará. – Membro Titular do Colégio Brasileiro de Cirurgiões. – Membro Titular da Sociedade Brasileir
+[90m16:11:43[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1,
+    2
+  ],
+  "sourceVersions": [
+    1,
+    1
+  ],
+  "reason": "A resposta está completamente alinhada com as fontes aprovadas."
+}
+
+Q: quais especialidades a clínica tem?
+   gold: {"SOBRE A CLINICA":2} | docs: SOBRE A CLINICA | VALOR DE EXAMES | VALOR DE CONSULTAS | DR ACÁCIO | PREÇO GASTROENTEROLOGIA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.616 sel=4 606ms → LLM
+   resp: A Clínica Procto Gastro oferece as seguintes especialidades:  - **Gastroenterologia:** Diagnóstico e tratamento de doenças do aparelho diges
+[90m16:11:46[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "todas as afirmações estão sustentadas pelas fontes indicadas."
+}
+
+Q: a clínica faz cirurgia bariátrica?
+   gold: {"SOBRE A CLINICA":2} | docs: SOBRE A CLINICA | LIGADURA ELÁSTICA | DR ACÁCIO | VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.618 sel=4 646ms → LLM
+   resp: Sim, a Clínica Procto Gastro oferece tratamento endoscópico e cirúrgico da obesidade, conhecido como cirurgia bariátrica. A equipe é compost
+[90m16:11:49[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "A resposta está completamente alinhada com a fonte sobre especialidade em Proctologia da clínica, que abrange hemorroidas."
+}
+
+Q: a proctogastro trata hemorroidas?
+   gold: {"SOBRE A CLINICA":2} | docs: SOBRE A CLINICA | ORIENTAÇÕES APÓS EXAME | VALOR DE EXAMES | LIGADURA ELÁSTICA | PREÇO GASTROENTEROLOGIA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.548 sel=4 653ms → LLM
+   resp: Sim, a Clínica Procto Gastro possui especialidade em Proctologia, que é voltada ao diagnóstico e tratamento clínico ou cirúrgico das hemorro
+
+Q: quanto custa uma consulta particular?  [fontes conflitam: R$900 vs R$650]
+   gold: {"VALOR DE CONSULTAS":2,"PREÇO GASTROENTEROLOGIA":1} | docs: VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | VALOR DE EXAMES | CONVÊNIO | SOBRE A CLINICA | ESTACIONAMENTO
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.630 sel=4 899ms → direto
+   resp: 1) CONSULTA COM DR. ACÁCIO = R$900,00 2) CONSULTA DEMAIS MÉDICOS = R$450,00 3) CONSULTA NUTRICIONISTA = R$350,00 4) CONSULTA DOMICILIAR R$ 1
+
+Q: qual o valor da consulta com clínico?
+   gold: {"VALOR DE CONSULTAS":2,"PREÇO GASTROENTEROLOGIA":1} | docs: VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | VALOR DE EXAMES | SOBRE A CLINICA | PH METRIA
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.701 sel=4 591ms → direto
+   resp: 1) CONSULTA COM DR. ACÁCIO = R$900,00 2) CONSULTA DEMAIS MÉDICOS = R$450,00 3) CONSULTA NUTRICIONISTA = R$350,00 4) CONSULTA DOMICILIAR R$ 1
+
+Q: preço da consulta médica
+   gold: {"VALOR DE CONSULTAS":2,"PREÇO GASTROENTEROLOGIA":1} | docs: PREÇO GASTROENTEROLOGIA | VALOR DE CONSULTAS | VALOR DE EXAMES | CONVÊNIO | ESTACIONAMENTO | SOBRE A CLINICA
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=0.80 | chunks=6 top=0.675 sel=4 578ms → direto
+   resp: 2) CONSULTA DEMAIS MÉDICOS = R$450,00 [2].
+
+Q: quanto custa consulta com o dr acacio?
+   gold: {"VALOR DE CONSULTAS":2,"DR ACÁCIO":1} | docs: VALOR DE CONSULTAS | DR ACÁCIO | PREÇO GASTROENTEROLOGIA | VALOR DE EXAMES | SOBRE A CLINICA | CONVÊNIO
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.712 sel=4 670ms → direto
+   resp: 1) CONSULTA COM DR. ACÁCIO = R$900,00 [1].
+
+Q: valor da consulta nutricionista
+   gold: {"VALOR DE CONSULTAS":2} | docs: VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | VALOR DE EXAMES | SOBRE A CLINICA | ORIENTAÇÕES APÓS EXAME
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.700 sel=4 610ms → direto
+   resp: 3) CONSULTA NUTRICIONISTA = R$350,00 [1].
+
+Q: consulta domiciliar preço
+   gold: {"VALOR DE CONSULTAS":2} | docs: VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | VALOR DE EXAMES | ESTACIONAMENTO | CONVÊNIO | SOBRE A CLINICA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.600 sel=4 851ms → direto
+   resp: 4) CONSULTA DOMICILIAR R$ 1.000,00 [1].
+
+Q: quanto custa a manometria?
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | PH METRIA | MANOMETRIA ANORRETAL
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=5 top=0.546 sel=4 585ms → direto
+   resp: 4) MANOMETRIA ESOFÁGICA = R$900,00 5) MANOMETRIA ESOFÁGICA DE ALTA RES = R$ 1.000,00 6) MANOMETRIA ANORRETAL = R$ 900,00 [1].
+
+Q: valor da phmetria
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | PH METRIA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=2 top=0.449 sel=2 642ms → direto
+   resp: 2) PH METRIA 01 CANAL = R$ 900,00 3) PH METRIA 02 CANAIS = R$1.000,00 [1].
+
+Q: preço da endoscopia
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA | VALOR DE CONSULTAS | ORIENTAÇÕES APÓS EXAME | SOBRE A CLINICA | LIGADURA ELÁSTICA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.681 sel=4 578ms → direto
+   resp: 11) ENDOSCOPIA DIGESTIVA ALTA = R$ 900,003 15) ENTERESCOPIA COM CÁPSULA ENDOSCÓPICA = R$ 8.800,00 [1].
+
+Q: quanto custa a colonoscopia?
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA | ORIENTAÇÕES APÓS EXAME | VALOR DE CONSULTAS | SOBRE A CLINICA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.621 sel=4 906ms → direto
+   resp: 12) COLONOSCOPIA =R$ 1.250,00 [1].
+
+Q: valor da retossigmoidoscopia
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA | VALOR DE CONSULTAS | LIGADURA ELÁSTICA | MANOMETRIA ANORRETAL | SOBRE A CLINICA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.627 sel=4 833ms → direto
+   resp: 9) RETOSSIGMOIDOSCOPIA FLEXÍVEL = R$900,00 10) RETOSSIGMOIDOSCOPIA RÍGIDA = R$900,00 [1].
+[90m16:12:01[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    2
+  ],
+  "reason": "A resposta é sustentada pela fonte que indica o preço do ultrassom como R$ 400,00."
+}
+
+Q: preço do ultrassom
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA | VALOR DE CONSULTAS
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=3 top=0.535 sel=3 544ms → LLM
+   resp: O preço do ultrassom é R$ 400,00 [1]. Posso ajudar com mais alguma informação?
+
+Q: quanto custa a impedanciometria?
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA | VALOR DE CONSULTAS | PH METRIA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=4 top=0.534 sel=4 618ms → direto
+   resp: 1 ) IMPENDANCIOPHMETRIA DE 24H = R$1.650,00 [1].
+
+Q: valor da ligadura elástica
+   gold: {"VALOR DE EXAMES":2,"LIGADURA ELÁSTICA":1} | docs: VALOR DE EXAMES | LIGADURA ELÁSTICA
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=1.00 | chunks=2 top=0.395 sel=2 615ms → direto
+   resp: 7) LIGADURA ELÁSTICA DE HEMORRÓIDAS / SESSÃO R$ 1.000,00 8) LIGADURA ELÁSTICA DE ESOFAG/SESSÃO = R$ 1.000,00 [1].
+[90m16:12:06[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": ""
+}
+
+Q: o que preciso fazer antes da manometria anorretal?
+   gold: {"MANOMETRIA ANORRETAL":2} | docs: MANOMETRIA ANORRETAL | PH METRIA | MANOMETRIA ESOFAGICA | VALOR DE EXAMES | ORIENTAÇÕES APÓS EXAME | LIGADURA ELÁSTICA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.661 sel=4 593ms → LLM
+   resp: Antes do exame de manometria anorretal, você precisa colocar o conteúdo de uma bisnaga do medicamento MINILAX pelo ânus às 20:00hs da noite 
+[90m16:12:11[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": ""
+}
+
+Q: preparo da ph metria
+   gold: {"PH METRIA":2} | docs: PH METRIA | MANOMETRIA ESOFAGICA | MANOMETRIA ANORRETAL
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=3 top=0.515 sel=3 854ms → LLM
+   resp: O preparo para o exame de pH metria é o seguinte:  **ANTES DO EXAME:** suspender pelo menos 7 dias de antecedência todos os medicamentos que
+[90m16:12:15[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "a resposta inteira é sustentada pelas fontes indicadas."
+}
+
+Q: preparo da manometria esofágica
+   gold: {"MANOMETRIA ESOFAGICA":2} | docs: MANOMETRIA ESOFAGICA | MANOMETRIA ANORRETAL | LIGADURA ELÁSTICA | VALOR DE EXAMES | PH METRIA | ORIENTAÇÕES APÓS EXAME
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.676 sel=2 1072ms → LLM
+   resp: Para o preparo da manometria esofágica, siga estas orientações:  1. Antes do exame, pare de tomar as medicações para os sintomas gastroesofá
+[90m16:12:18[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1,
+    2
+  ],
+  "sourceVersions": [
+    1,
+    1
+  ],
+  "reason": "A resposta está plenamente sustentada pelas fontes e não contém informações errôneas."
+}
+
+Q: o que comer depois da colonoscopia?
+   gold: {"ORIENTAÇÕES APÓS EXAME":2} | docs: ORIENTAÇÕES APÓS EXAME | LIGADURA ELÁSTICA | MANOMETRIA ESOFAGICA | PH METRIA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.726 sel=3 561ms → LLM
+   resp: Após a colonoscopia, é recomendado iniciar uma dieta leve e ir evoluindo progressivamente até voltar à alimentação normal. Você pode comer s
+
+Q: posso tomar café antes do exame de phmetria?
+   gold: {"PH METRIA":2} | docs: PH METRIA | MANOMETRIA ESOFAGICA | MANOMETRIA ANORRETAL | ORIENTAÇÕES APÓS EXAME
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.678 sel=3 859ms → direto
+   resp: ANTES DO EXAME: suspender pelo menos 7 dias de antecedência, todos os medicamentos que esteja tomando para aliviar eventuais sintomas digest
+
+Q: preciso de jejum para a manometria esofágica?
+   gold: {"MANOMETRIA ESOFAGICA":2} | docs: MANOMETRIA ESOFAGICA | LIGADURA ELÁSTICA | PH METRIA | ORIENTAÇÕES APÓS EXAME | MANOMETRIA ANORRETAL | VALOR DE EXAMES
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.677 sel=2 795ms → direto
+   resp: 1 - ANTES DO EXAME  PARAR DE TOMAR AS MEDICAÇÕES PARA OS SINTOMAS    GASTRO ESOFÁGICA NO MÍNIMO SETE DIAS ANTES DO EXAME.  2- NO DIA DO EXAM
+[90m16:12:25[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "rejected",
+  "deterministicOk": false,
+  "usedSources": [
+    1,
+    3
+  ],
+  "sourceVersions": [
+    1,
+    1
+  ],
+  "reason": "contradição com a fonte que não especifica exatamente o que evitar nas primeiras 24 horas"
+}
+
+Q: o que fazer depois do exame?
+   gold: {"ORIENTAÇÕES APÓS EXAME":2} | docs: ORIENTAÇÕES APÓS EXAME | PH METRIA | MANOMETRIA ESOFAGICA | MANOMETRIA ANORRETAL
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.627 sel=3 1015ms → fallback-LLM
+   resp: Não consegui confirmar essa informação nas fontes aprovadas. A recepção precisa verificar; solicite atendimento humano para essa dúvida.
+[90m16:12:29[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    3
+  ],
+  "reason": "A resposta está completamente sustentada pela fonte utilizada, sem contradições ou omissões."
+}
+
+Q: cuidados após ligadura elástica
+   gold: {"LIGADURA ELÁSTICA":2,"ORIENTAÇÕES APÓS EXAME":1} | docs: LIGADURA ELÁSTICA | ORIENTAÇÕES APÓS EXAME | MANOMETRIA ANORRETAL | PH METRIA
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.536 sel=4 1037ms → LLM
+   resp: Após a ligadura elástica, é importante manter uma dieta líquida por 01 (uma) semana, ou conforme orientação do médico [1]. Também é essencia
+
+Q: dieta depois da dilatação do esôfago
+   gold: {"LIGADURA ELÁSTICA":2} | docs: LIGADURA ELÁSTICA | ORIENTAÇÕES APÓS EXAME | MANOMETRIA ESOFAGICA | SOBRE A CLINICA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.702 sel=4 891ms → direto
+   resp: Sinais de alerta - procure atendimento médico imediatamente  Em caso de:   Febre   Dor abdominal forte e persistente que não melhora com ana
+[90m16:12:33[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    2
+  ],
+  "sourceVersions": [
+    3
+  ],
+  "reason": "todas as afirmações da resposta estão sustentadas pela fonte indicada."
+}
+
+Q: sinais de alerta depois da colonoscopia
+   gold: {"LIGADURA ELÁSTICA":2,"ORIENTAÇÕES APÓS EXAME":1} | docs: ORIENTAÇÕES APÓS EXAME | LIGADURA ELÁSTICA | MANOMETRIA ANORRETAL | PH METRIA
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=0.80 | chunks=6 top=0.644 sel=2 566ms → LLM
+   resp: Os sinais de alerta após a colonoscopia, em que é importante procurar atendimento médico imediatamente, incluem:  - Febre - Dor abdominal fo
+
+Q: qual o endereco da clinica
+   gold: {"ENDEREÇO":2} | docs: SOBRE A CLINICA | ENDEREÇO | VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | VALOR DE EXAMES
+   R@4=1.00 P@4=0.25 MRR=0.50 nDCG@4=0.63 | chunks=6 top=0.540 sel=4 879ms → direto
+   resp: Av. Generalíssimo Deodoro, 817 – Nazaré   (Entre João Balbi e Boaventura da Silva)  https://www.google.com.br/maps/place/Procto+Gastro/@-1.4
+[90m16:12:41[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    2
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "A resposta contém o endereço correto da clínica conforme a fonte, está livre de contradições e é completamente sustentada."
+}
+
+Q: como chegar na proctogastro
+   gold: {"ENDEREÇO":2,"SOBRE A CLINICA":1} | docs: SOBRE A CLINICA | ENDEREÇO | PREÇO GASTROENTEROLOGIA | ORIENTAÇÕES APÓS EXAME | VALOR DE EXAMES
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=0.80 | chunks=6 top=0.625 sel=4 575ms → LLM
+   resp: A Clínica Procto Gastro está localizada na Av. Generalíssimo Deodoro, 817, no bairro Nazaré, entre João Balbi e Boaventura da Silva. Você po
+[90m16:12:44[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    2
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "A resposta está completamente sustentada pela fonte que fornece o endereço correto da clínica e é idêntica ao que foi indicado."
+}
+
+Q: onde fica a clínica?
+   gold: {"ENDEREÇO":2} | docs: SOBRE A CLINICA | ENDEREÇO | PREÇO GASTROENTEROLOGIA | VALOR DE CONSULTAS | DR ACÁCIO
+   R@4=1.00 P@4=0.25 MRR=0.50 nDCG@4=0.63 | chunks=6 top=0.530 sel=4 986ms → LLM
+   resp: A Clínica Procto Gastro está localizada na Av. Generalíssimo Deodoro, 817 – Nazaré, entre João Balbi e Boaventura da Silva. Se precisar, pos
+
+Q: tem estacionamento?
+   gold: {"ESTACIONAMENTO":2} | docs: ESTACIONAMENTO | ENDEREÇO
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=2 top=0.725 sel=2 836ms → direto
+   resp: Temos estacionamento valor R$10,00 h [1].
+[90m16:12:49[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    2
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": ""
+}
+
+Q: preparo da mnometria  [typo: manometria ambígua]
+   gold: {"MANOMETRIA ANORRETAL":2,"MANOMETRIA ESOFAGICA":1} | docs: PH METRIA | MANOMETRIA ANORRETAL | MANOMETRIA ESOFAGICA
+   R@4=1.00 P@4=0.50 MRR=0.50 nDCG@4=0.66 | chunks=3 top=0.444 sel=2 864ms → LLM
+   resp: Para o preparo do exame de manometria esofágica, você deve seguir as seguintes orientações:  1. **Antes do exame**: Parar de tomar as medica
+
+Q: preco da colonoscopia
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | PREÇO GASTROENTEROLOGIA | ORIENTAÇÕES APÓS EXAME | MANOMETRIA ANORRETAL | SOBRE A CLINICA
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.614 sel=4 887ms → direto
+   resp: 12) COLONOSCOPIA =R$ 1.250,00 [1].
+[90m16:12:55[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    1
+  ],
+  "reason": "A resposta está completamente de acordo com a fonte, incluindo todas as orientações e definições de tempo."
+}
+
+Q: exame de ph
+   gold: {"VALOR DE EXAMES":1,"PH METRIA":2} | docs: PH METRIA | VALOR DE EXAMES | MANOMETRIA ANORRETAL | MANOMETRIA ESOFAGICA | ORIENTAÇÕES APÓS EXAME | LIGADURA ELÁSTICA
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.532 sel=4 844ms → LLM
+   resp: Para o exame de pH, aqui estão as orientações:  **ANTES DO EXAME:** suspender pelo menos 7 dias de antecedência, todos os medicamentos que e
+
+Q: ligadura hemorroida valor
+   gold: {"VALOR DE EXAMES":2} | docs: VALOR DE EXAMES | LIGADURA ELÁSTICA | MANOMETRIA ANORRETAL
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=3 top=0.428 sel=3 1009ms → direto
+   resp: 7) LIGADURA ELÁSTICA DE HEMORRÓIDAS / SESSÃO R$ 1.000,00 [1].
+[90m16:13:01[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1,
+    2
+  ],
+  "sourceVersions": [
+    1,
+    3
+  ],
+  "reason": "A resposta está completamente sustentada pelas fontes, sem invenções ou divergências."
+}
+
+Q: estomago dói depois da endoscopia
+   gold: {"ORIENTAÇÕES APÓS EXAME":1} | docs: ORIENTAÇÕES APÓS EXAME | LIGADURA ELÁSTICA | MANOMETRIA ESOFAGICA | VALOR DE EXAMES
+   R@4=1.00 P@4=0.25 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.727 sel=2 755ms → LLM
+   resp: É comum ter alguns sintomas incômodos após a endoscopia, entre eles dor no estômago. Recomenda-se iniciar uma dieta leve e evoluir gradualme
+
+Q: quanto é a consulta gastro
+   gold: {"PREÇO GASTROENTEROLOGIA":2,"VALOR DE CONSULTAS":1} | docs: PREÇO GASTROENTEROLOGIA | VALOR DE CONSULTAS | VALOR DE EXAMES | SOBRE A CLINICA | ORIENTAÇÕES APÓS EXAME
+   R@4=1.00 P@4=0.50 MRR=1.00 nDCG@4=1.00 | chunks=6 top=0.755 sel=4 1105ms → direto
+   resp: A consulta de gastroenterologia custa R$ 650,00 [1].
+[90m16:13:05[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "approved",
+  "deterministicOk": true,
+  "usedSources": [
+    1
+  ],
+  "sourceVersions": [
+    2
+  ],
+  "reason": "A resposta está correta e é sustentada pela fonte que confirma que a clínica não realiza exames de sangue."
+}
+
+Q: vocês fazem exame de sangue?  [sem documento — esperado não recuperar nada relevante]
+   gold: {} | docs: VALOR DE EXAMES | PH METRIA | MANOMETRIA ESOFAGICA | VALOR DE CONSULTAS | ORIENTAÇÕES APÓS EXAME | MANOMETRIA ANORRETAL
+   R@4=0.00 P@4=0.00 MRR=0.00 nDCG@4=0.00 | chunks=6 top=0.426 sel=4 704ms → LLM
+   resp: Atualmente, a Clínica Proctogastro não realiza exames de sangue. Oferecemos uma variedade de exames relacionados à saúde gastrointestinal. S
+[90m16:13:07[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "rejected",
+  "deterministicOk": false,
+  "usedSources": [],
+  "sourceVersions": [],
+  "reason": "a resposta não contém informações específicas e recomenda o contato com a recepção."
+}
+
+Q: qual o horário do almoço?
+   gold: {} | docs: ENDEREÇO
+   R@4=0.00 P@4=0.00 MRR=0.00 nDCG@4=0.00 | chunks=1 top=0.403 sel=1 678ms → fallback-LLM
+   resp: Não consegui confirmar essa informação nas fontes aprovadas. A recepção precisa verificar; solicite atendimento humano para essa dúvida.
+[90m16:13:10[0m [44m[37m[1m INFO [0m [1m[36m[KnowledgeValidation][0m {
+  "requestId": null,
+  "path": "semantic",
+  "outcome": "insufficient_evidence",
+  "deterministicOk": false,
+  "usedSources": [],
+  "sourceVersions": [],
+  "reason": "As fontes não abordam a aceitação de pets na clínica."
+}
+
+Q: a clínica aceita pets?
+   gold: {} | docs: SOBRE A CLINICA | CONVÊNIO | VALOR DE CONSULTAS | PREÇO GASTROENTEROLOGIA | VALOR DE EXAMES
+   R@4=0.00 P@4=0.00 MRR=0.00 nDCG@4=0.00 | chunks=6 top=0.458 sel=4 629ms → fallback-LLM
+   resp: Não consegui confirmar essa informação nas fontes aprovadas. A recepção precisa verificar; solicite atendimento humano para essa dúvida.
+
+======================================================================
+BASELINE — pipeline atual (vector search puro, top-4/RPC, merge≤6)
+======================================================================
+Perguntas: 48 (45 com ouro, 3 sem ouro)
+
+--- Com relevância rotulada (n=45) ---
+Recall@4:   100.0%
+Recall@6:   100.0%
+Precision@4:32.2%
+MRR:        0.967
+nDCG@4:     0.950
+nDCG@6:     0.950
+Hit@4 (≥1 relevante): 100.0%
+
+--- Sem ouro (n=3) — recuperação indevida ---
+  "vocês fazem exame de sangue?" → chunks=6 top=0.426 docs=VALOR DE EXAMES,PH METRIA,MANOMETRIA ESOFAGICA,VALOR DE CONSULTAS,ORIENTAÇÕES APÓS EXAME,MANOMETRIA ANORRETAL
+  "qual o horário do almoço?" → chunks=1 top=0.403 docs=ENDEREÇO
+  "a clínica aceita pets?" → chunks=6 top=0.458 docs=SOBRE A CLINICA,CONVÊNIO,VALOR DE CONSULTAS,PREÇO GASTROENTEROLOGIA,VALOR DE EXAMES
+
+--- Latência de retrieval (embed+RPC) ---
+média=765ms p50=755ms p95=1072ms max=1227ms
+
+--- Caminho de resposta ---
+  direto: 22
+  LLM: 21
+  fallback-LLM: 5
+Chamadas LLM: 26
+
+--- Piores Recall@4 ---
+  R=1.00 "quais convênios a clínica aceita?" → CONVÊNIO,SOBRE A CLINICA,VALOR DE CONSULTAS,DR ACÁCIO,VALOR DE EXAMES gold={"CONVÊNIO":2}
+  R=1.00 "vocês atendem unimed?" → CONVÊNIO,VALOR DE CONSULTAS,SOBRE A CLINICA,VALOR DE EXAMES,PREÇO GASTROENTEROLOGIA,PH METRIA gold={"CONVÊNIO":2}
+  R=1.00 "tem convênio? quais planos?" → CONVÊNIO,VALOR DE CONSULTAS,SOBRE A CLINICA,VALOR DE EXAMES,PREÇO GASTROENTEROLOGIA gold={"CONVÊNIO":2}
+  R=1.00 "atende amil?" → CONVÊNIO,VALOR DE CONSULTAS,VALOR DE EXAMES,SOBRE A CLINICA,ENDEREÇO gold={"CONVÊNIO":1}
+  R=1.00 "qual convênio é o geap?" → CONVÊNIO gold={"CONVÊNIO":2}
+  R=1.00 "quem é o médico da clínica?" → SOBRE A CLINICA,DR ACÁCIO,VALOR DE CONSULTAS,PREÇO GASTROENTEROLOGIA,ENDEREÇO gold={"DR ACÁCIO":2,"SOBRE A CLINICA":1}
+  R=1.00 "quais médicos atendem na proctogastro?" → SOBRE A CLINICA,PREÇO GASTROENTEROLOGIA,ENDEREÇO,DR ACÁCIO,ORIENTAÇÕES APÓS EXAME gold={"DR ACÁCIO":2,"SOBRE A CLINICA":1}
+  R=1.00 "o Dr Acácio é gastroenterologista?" → DR ACÁCIO,SOBRE A CLINICA,VALOR DE CONSULTAS,PREÇO GASTROENTEROLOGIA,ENDEREÇO gold={"DR ACÁCIO":2}
