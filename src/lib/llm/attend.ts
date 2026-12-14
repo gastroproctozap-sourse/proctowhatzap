@@ -1,7 +1,7 @@
 import { getConversation, commitTurn, contextForReply } from "../supabase/conversations";
 import { clinicId, storeConfigured } from "../supabase/store";
 import { clinicQuery } from "../clinic/demo";
-import { retrieveKnowledge, selectRelevantKnowledge, directPriceAnswer, directKnowledgeAnswer, directPriceExcerptAnswer, mergeKnowledgeSources } from "../knowledge/rag";
+import { retrieveKnowledge, selectRelevantKnowledge, directPriceAnswer, directKnowledgeAnswer, directPriceExcerptAnswer, directConvenioAnswer, directPostExamAnswer, mergeKnowledgeSources } from "../knowledge/rag";
 import { generateClinicReply } from "./service";
 import { encodeIdentity, identificationTurn, protectedContext, publicIdentity, redactIdentityValues, redactPersonalData, restoreIdentity, visibleContent } from "../clinic/identification";
 import { logger } from "../logger";
@@ -240,6 +240,8 @@ async function knowledgeReply(
   const direct = !compoundQuestion && sources.length
     ? (directPriceExcerptAnswer(directQuestion, sources)
       ?? directPriceAnswer(directQuestion, sources)
+      ?? directConvenioAnswer(directQuestion, sources)
+      ?? directPostExamAnswer(directQuestion, sources)
       ?? directKnowledgeAnswer(directQuestion, sources))
     : null;
   let content: string;

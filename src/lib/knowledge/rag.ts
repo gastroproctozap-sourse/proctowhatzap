@@ -207,7 +207,7 @@ const weakEvidenceTerms = new Set([
   // Verbos de intenção/pedido — aparecem em quase toda mensagem e não
   // identificam o assunto ("quero marcar um exame" não é evidência de fonte).
   "quero", "queria", "gostaria", "preciso", "pode", "podem", "vamos", "fazer",
-  "faca", "marcar", "marque", "agendar", "agende", "explica", "explique",
+  "faca", "faz", "fazem", "faco", "fazes", "marcar", "marque", "agendar", "agende", "explica", "explique",
   "diga", "diz", "fala", "falar", "saber", "sabe", "tem", "ha", "um", "uma",
   "meu", "minha", "meus", "minhas", "seu", "sua", "isso", "esse", "essa",
   "deste", "desta", "neste", "nesta", "aqui", "obrigado", "obrigada",
@@ -581,6 +581,155 @@ export function directPriceExcerptAnswer(question: string, sources: KnowledgeSou
   if (distinctDocs.size !== 1) return null;
   return `${top[0].claim} [${top[0].index + 1}].`;
 }
+
+// Termos distintivos da pergunta para guards determinísticos
+// (validador semântico): mesma filtragem de evidência usada nas
+// respostas diretas — genéricos e fracos nunca identificam entidade.
+export function distinctiveKnowledgeTerms(question: string): string[] {
+  const head = headBeforeContext(question);
+  const headTerms = [...new Set(normalizedTerms(head)
+    .filter(term => !genericQuestionTerms.has(term) && !weakEvidenceTerms.has(term) && !PRICE_TOPIC_EXCLUDED.has(term)))];
+  if (headTerms.length) return headTerms;
+  return [...new Set(normalizedTerms(question)
+    .filter(term => !genericQuestionTerms.has(term) && !weakEvidenceTerms.has(term) && !PRICE_TOPIC_EXCLUDED.has(term)))];
+}
+
+// Junta chunks do mesmo documento+versão na ordem correta, removendo a
+// sobreposição de 200 chars do splitDocument. Permutações possíveis
+// (≤3 chunks → ≤6) escolhem o encadeamento de maior sobreposição real.
+function joinDocumentChunks(chunks: KnowledgeSource[]): string {
+  const stripOverlap = (prev: string, next: string) => {
+    const max = Math.min(320, prev.length, next.length);
+    for (let k = max; k > 30; k--) {
+      if (prev.endsWith(next.slice(0, k))) return next.slice(k);
+    }
+    return next;
+  };
+  const orderChunks = (list: KnowledgeSource[]): KnowledgeSource[] => {
+    if (list.length <= 2) {
+      if (list.length === 2) {
+        const [a, b] = list;
+        const ab = stripOverlap(a.content, b.content).length < b.content.length;
+        const ba = stripOverlap(b.content, a.content).length < a.content.length;
+        if (ab && !ba) return list;
+        if (ba && !ab) return [b, a];
+      }
+      return list;
+    }
+    // ≤3 chunks: testa as 6 permutações e fica com a de maior
+    // sobreposição total nas junções.
+    const perms: KnowledgeSource[][] = [];
+    const permute = (arr: KnowledgeSource[], l: number) => {
+      if (l === arr.length) { perms.push([...arr]); return; }
+      for (let i = l; i < arr.length; i++) {
+        [arr[l], arr[i]] = [arr[i], arr[l]];
+        permute(arr, l + 1);
+        [arr[l], arr[i]] = [arr[i], arr[l]];
+      }
+    };
+    permute([...list], 0);
+    const overlapScore = (p: KnowledgeSource[]) => {
+      let s = 0;
+      for (let i = 0; i + 1 < p.length; i++) {
+        const stripped = stripOverlap(p[i].content, p[i + 1].content);
+        s += p[i + 1].content.length - stripped.length;
+      }
+      return s;
+    };
+    return perms.sort((a, b) => overlapScore(b) - overlapScore(a))[0];
+  };
+  const groups = new Map<string, KnowledgeSource[]>();
+  for (const s of chunks) {
+    const key = `${s.document_id}:${s.version}`;
+    const g = groups.get(key) ?? [];
+    g.push(s);
+    groups.set(key, g);
+  }
+  const parts: string[] = [];
+  for (const g of groups.values()) {
+    const ordered = orderChunks(g);
+    let text = ordered[0].content;
+    for (let i = 1; i < ordered.length; i++) {
+      const stripped = stripOverlap(text, ordered[i].content);
+      text += stripped === ordered[i].content ? `\n\n${stripped}` : stripped;
+    }
+    parts.push(text.trim());
+  }
+  return parts.filter(Boolean).join("\n\n");
+}
+
+// ---------- Resposta direta: convênios / planos ----------
+// Perguntas sobre convênio/plano têm fonte única e inequívoca (a lista
+// aprovada de convênios). Responder verbatim evita que o LLM parafraseie
+// e caia na validação — e nunca afirma ausência de um plano: a lista
+// inteira é a evidência.
+const CONVENIO_INTENT = /\b(convenios?|planos?|unimed|amil|bradesco|geap|hapvida|notre ?dame|porto ?seguro|seguro|sus|saude|sa[uú]de)\b/i;
+
+export function directConvenioAnswer(question: string, sources: KnowledgeSource[]): string | null {
+  if (!CONVENIO_INTENT.test(question) || !sources.length || hasMultipleQuestionMarks(question)) return null;
+  if (PRICE_INTENT.test(question)) return null;
+  const candidates = sources
+    .map((s, i) => ({ s, i }))
+    .filter(({ s }) => {
+      const head = normalizeForMatch(`${s.title} ${s.source}`);
+      if (/convenio|plano/.test(head)) return true;
+      const body = normalizeForMatch(s.content);
+      return s.content.length <= 1200 && /unimed|bradesco|geap|amil|hapvida|\bsus\b/.test(body);
+    });
+  const docIds = new Set(candidates.map(c => c.s.document_id));
+  if (docIds.size !== 1 || !candidates.length) return null;
+  const text = joinDocumentChunks(candidates.map(c => c.s));
+  if (!text) return null;
+  return `${text.replace(/[.!?\s]+$/, "")} [${candidates[0].i + 1}].`;
+}
+
+// ---------- Resposta direta: orientações pós-exame ----------
+// Perguntas de "depois do exame / cuidados / dieta / sinais de alerta"
+// têm documentos dedicados ("Orientações após exame", orientações de
+// Ligadura Elástica/Dilatação). O documento vencedor é o de maior
+// cobertura dos termos da pergunta; empate → conteúdo mais completo.
+const POST_EXAM_INTENT = /\b(depois|apos|p[oó]s[-\s]|recupera|cuidados?|sinais de alerta|retomad|dieta|alimentac)\b/i;
+const POST_EXAM_SUBJECT = /\b(exames?|procedimentos?|consultas?|retornos?|endoscopia|colonoscopia|sigmoidescopia|retossigmoidoscopia|manometria|phmetria|impedanciometria|ligadura|dilata|cirurgia|biopsia|polipectomia|capsula)\b/i;
+const POST_EXAM_DOC = /orienta|apos exame|ligadura|dilata/i;
+
+export function directPostExamAnswer(question: string, sources: KnowledgeSource[]): string | null {
+  if (!POST_EXAM_INTENT.test(question) || !POST_EXAM_SUBJECT.test(question)) return null;
+  if (!sources.length || hasMultipleQuestionMarks(question) || PRICE_INTENT.test(question)) return null;
+  // Candidatos: fontes cujo título é documento de orientação pós-procedimento.
+  const byDoc = new Map<string, { chunks: KnowledgeSource[]; firstIndex: number; title: string }>();
+  sources.forEach((s, i) => {
+    if (!POST_EXAM_DOC.test(normalizeForMatch(s.title))) return;
+    const key = `${s.document_id}:${s.version}`;
+    const g = byDoc.get(key) ?? { chunks: [], firstIndex: i, title: s.title };
+    g.chunks.push(s);
+    if (i < g.firstIndex) g.firstIndex = i;
+    byDoc.set(key, g);
+  });
+  if (!byDoc.size) return null;
+  // Cobertura dos termos de conteúdo da pergunta no título+conteúdo
+  // do documento — "sinais de alerta" elege o doc de ligadura,
+  // "colonoscopia" elege o de orientações detalhadas.
+  const qTerms = terms(question).filter(t => t.length >= 4 && !STOPWORDS_RAG.has(t));
+  let best: { chunks: KnowledgeSource[]; firstIndex: number; score: number; size: number } | null = null;
+  for (const g of byDoc.values()) {
+    const text = normalizeForMatch(`${g.title} ${g.chunks.map(c => c.content).join(" ")}`);
+    const score = qTerms.filter(t => text.includes(t)).length;
+    const size = g.chunks.reduce((s, c) => s + c.content.length, 0);
+    if (!best || score > best.score || (score === best.score && size > best.size)) {
+      best = { chunks: g.chunks, firstIndex: g.firstIndex, score, size };
+    }
+  }
+  if (!best) return null;
+  const text = joinDocumentChunks(best.chunks);
+  if (!text) return null;
+  return `${text.replace(/[.!?\s]+$/, "")} [${best.firstIndex + 1}].`;
+}
+
+// Stopwords auxiliares do seletor pós-exame (não confundir com as de
+// selectRelevantKnowledge — aqui só filtramos a cobertura).
+const STOPWORDS_RAG = new Set((
+  "para pelo pela como qual quais sobre orientacao orientacoes aprovada aprovadas existem informacao informacoes fonte fontes documento documentos clinica atendimento paciente pacientes exame exames procedimento procedimentos consulta consultas retorno retornos preparo preparos jejum pre pos antes depois valor preco custa custam quanto qto qt fica horario horarios funcionamento endereco telefone contato localizacao resultado resultados laudo atestado especialidade especialidades medico medicos profissional profissionais convenio convenios plano planos unimed amil bradesco hapvida susep seguro quero queria gostaria preciso pode podem vamos fazer faca marcar marque agendar agende explica explique diga diz fala falar saber sabe tem ha um uma meu minha seus suas voce voces isso esse essa este esta desse dessa deste desta neste nesta nesse nessa aqui obrigado obrigada"
+).split(/\s+/).filter(Boolean));
 
 // ---------- Resposta direta por fonte inequívoca ----------
 // Quando um termo distintivo da pergunta aparece em EXATAMENTE UMA fonte

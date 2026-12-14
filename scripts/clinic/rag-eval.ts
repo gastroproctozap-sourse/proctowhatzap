@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const { loadEnvConfig } = require("@next/env");
 loadEnvConfig(process.cwd(), "development");
 
-import { embed, retrieveKnowledge, selectRelevantKnowledge, mergeKnowledgeSources, directPriceExcerptAnswer, directPriceAnswer, directKnowledgeAnswer, unsupportedKnowledgeFallback, type KnowledgeSource } from "../../src/lib/knowledge/rag";
+import { embed, retrieveKnowledge, selectRelevantKnowledge, mergeKnowledgeSources, directPriceExcerptAnswer, directPriceAnswer, directConvenioAnswer, directPostExamAnswer, directKnowledgeAnswer, unsupportedKnowledgeFallback, type KnowledgeSource } from "../../src/lib/knowledge/rag";
 import { rpc, clinicId } from "../../src/lib/supabase/store";
 import { generateClinicReply } from "../../src/lib/llm/service";
 
@@ -99,7 +99,9 @@ async function main() {
     const m6 = metricsFor(rankedDocs, docIndex, c.gold, 6);
     const sel = selectRelevantKnowledge(c.q, raw.slice(0, 4), c.q);
     const direct = sel.length
-      ? (directPriceExcerptAnswer(c.q, sel) ?? directPriceAnswer(c.q, sel) ?? directKnowledgeAnswer(c.q, sel))
+      ? (directPriceExcerptAnswer(c.q, sel) ?? directPriceAnswer(c.q, sel)
+        ?? directConvenioAnswer(c.q, sel) ?? directPostExamAnswer(c.q, sel)
+        ?? directKnowledgeAnswer(c.q, sel))
       : null;
 
     let answerPath = err ? "ERRO" : direct ? "direto" : sel.length ? "LLM" : "fallback-sem-fontes";
