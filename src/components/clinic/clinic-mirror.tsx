@@ -4,7 +4,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle } from "lucide-react";
+import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle, MessageCircle } from "lucide-react";
+import { useSession } from "@/components/dashboard/session-provider";
+import { chatJidToPath } from "@/lib/chat-jid-path";
 import { AgendaCalendar, type CalMonthDay, type CalSlot, type CalView } from "./agenda-calendar";
 import { AgendaDatePicker } from "./agenda-date-picker";
 import { AgendaKanban, type KanbanItem } from "./agenda-kanban";
@@ -46,6 +48,16 @@ type MirrorRequest = {
     source: string;
   } | null;
   created_at: string;
+};
+
+type WaitingConversation = {
+  sessionId: string;
+  sessionName: string;
+  jid: string;
+  phone: string;
+  name: string | null;
+  notify: string | null;
+  lastMessage: { content: string | null; timestamp: string; type: string } | null;
 };
 
 type RequestEvent = {
@@ -211,6 +223,18 @@ const formatDate = (value: string | null) =>
 const formatTime = (value: string) =>
   new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }).format(new Date(value));
 
+const waitingTimeLabel = (value: string | null | undefined) => {
+  if (!value) return "";
+  const t = Date.parse(value);
+  if (Number.isNaN(t)) return "";
+  const mins = Math.floor((Date.now() - t) / 60000);
+  if (mins < 1) return "agora";
+  if (mins < 60) return `há ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `há ${hours} h`;
+  return formatDate(value);
+};
+
 const requestStatusLabel: Record<string, string> = {
   PENDING: "Pendente",
   PENDING_SYNC: "Pendente de sincronização",
@@ -275,6 +299,8 @@ async function api<T>(url: string): Promise<T> {
 export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings" | "pendencias" }) {
   const router = useRouter();
   const [data, setData] = useState<MirrorData>(EMPTY);
+  const [waiting, setWaiting] = useState<WaitingConversation[]>([]);
+  const { sessionId: activeSessionId, setSessionId: setActiveSessionId } = useSession();
   const [status, setStatus] = useState("");
   const [date, setDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
   const spDate = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86400000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
@@ -359,12 +385,24 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       if (date) params.set("view", calView);
       const result = await api<MirrorData>(`/api/clinic/mirror?${params}`);
       setData({ ...EMPTY, ...result, catalog: result.catalog ?? EMPTY.catalog, agenda: result.agenda ?? EMPTY.agenda });
+      // Fila de atendimento humano (aba Pendências): vive no journal do
+      // WhatsApp, não no espelho da agenda — endpoint separado.
+      if (view === "pendencias") {
+        try {
+          const w = await api<{ items: WaitingConversation[] }>("/api/clinic/mirror/waiting");
+          setWaiting(w.items ?? []);
+        } catch {
+          setWaiting([]);
+        }
+      } else {
+        setWaiting([]);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [status, date, requestQuery, requestProfessionalId, requestSpecialtyId, requestDate, requestConfirmation, calView]);
+  }, [status, date, requestQuery, requestProfessionalId, requestSpecialtyId, requestDate, requestConfirmation, calView, view]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -839,6 +877,13 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
   const openKanbanRequest = useCallback((id: string) => {
     router.push(`/dashboard/clinic/mirror?request=${id}`);
   }, [router]);
+
+  // Conversa aguardando recepção: troca a sessão WhatsApp ativa (cookie)
+  // quando necessário e abre o chat direto no JID do paciente.
+  const openWaiting = useCallback((item: WaitingConversation) => {
+    if (activeSessionId !== item.sessionId) setActiveSessionId(item.sessionId);
+    router.push(chatJidToPath(item.jid));
+  }, [activeSessionId, setActiveSessionId, router]);
 
   // Atalho ?request=<id>: abre a ficha correspondente na tabela de
   // solicitações e remove o parâmetro da URL.
@@ -1547,6 +1592,51 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
             <AgendaDatePicker value={date} onChange={setDate} />
           </label>
         </div>
+      </section>
+      <section className="rounded-xl border bg-card p-5 space-y-3">
+        <div>
+          <h2 className="text-lg font-semibold flex items-center gap-2"><MessageCircle className="h-5 w-5" /> Conversas aguardando recepção</h2>
+          <p className="text-sm text-muted-foreground">
+            Pacientes que pediram atendimento humano no WhatsApp e seguem na fila da recepção. Clique para abrir a conversa.
+          </p>
+        </div>
+        {waiting.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhuma conversa aguardando atendimento.</p>
+        ) : (
+          <ul className="divide-y rounded-lg border">
+            {waiting.map(item => {
+              const displayName = item.notify || item.name || `+${item.phone}`;
+              const initials = displayName.replace(/^\+/, "").split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase();
+              return (
+                <li key={`${item.sessionId}:${item.jid}`}>
+                  <button
+                    type="button"
+                    onClick={() => openWaiting(item)}
+                    className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/60 transition-colors"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                      {initials || "?"}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-medium">{displayName}</span>
+                        {waiting.length > 1 || item.sessionName ? (
+                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{item.sessionName}</span>
+                        ) : null}
+                      </span>
+                      <span className="block truncate text-sm text-muted-foreground">
+                        {item.lastMessage?.content || "—"}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {waitingTimeLabel(item.lastMessage?.timestamp)}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
       <AgendaKanban
         items={kanbanDayItems}
