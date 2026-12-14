@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -43,8 +43,8 @@ type Props = {
   slots: CalSlot[];   // slots enriquecidos da janela (dia/semana)
   monthDays: CalMonthDay[];
   professionalNames: Map<string, string>;
+  professionals: Array<{ id: string; name: string }>;
   filters: {
-    professionalId: string;
     specialtyId: string;
     slotStatus: string;
     slotSource: string;
@@ -85,16 +85,19 @@ const fmtTimeRange = (s: CalSlot) =>
 const dayLabel = (key: string) =>
   new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }).format(spDate(key));
 
-function slotSituation(s: CalSlot): { label: string; cls: string } {
-  if ((s.pending_requests ?? 0) > 0) return { label: "Pendente de confirmação", cls: "bg-amber-100 text-amber-800" };
-  if (s.appointment?.status === "CONFIRMED") return { label: "Confirmado", cls: "bg-emerald-100 text-emerald-800" };
-  if (s.appointment && s.appointment.status !== "CONFIRMED") return { label: s.appointment.status, cls: "bg-slate-200 text-slate-700" };
+function slotSituation(s: CalSlot): { label: string; badge: string; card: string } {
+  if ((s.pending_requests ?? 0) > 0) return { label: "Pendente de confirmação", badge: "bg-amber-100 text-amber-800", card: "border-amber-300 bg-amber-50/70" };
+  if (s.appointment?.status === "CONFIRMED") return { label: "Confirmado", badge: "bg-emerald-100 text-emerald-800", card: "border-emerald-300 bg-emerald-50/70" };
+  if (s.appointment?.status === "CANCELLED") return { label: "Cancelado", badge: "bg-red-100 text-red-800", card: "border-red-300 bg-red-50/70" };
+  if (s.appointment) return { label: s.appointment.status, badge: "bg-slate-200 text-slate-700", card: "border-slate-300 bg-slate-50" };
   if (s.status === "AVAILABLE") {
     return new Date(s.starts_at).getTime() < Date.now()
-      ? { label: "Passado", cls: "bg-slate-100 text-slate-500" }
-      : { label: "Livre", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" };
+      ? { label: "Passado", badge: "bg-slate-100 text-slate-500", card: "border-slate-200 bg-slate-50/60" }
+      : { label: "Livre", badge: "bg-emerald-50 text-emerald-700 border border-emerald-200", card: "border-emerald-200 bg-emerald-50/50" };
   }
-  return { label: SLOT_STATUS_LABEL[s.status] ?? s.status, cls: "bg-slate-100 text-slate-600" };
+  if (s.status === "CANCELLED") return { label: "Cancelado", badge: "bg-red-100 text-red-800", card: "border-red-300 bg-red-50/70" };
+  if (s.status === "BLOCKED") return { label: SLOT_STATUS_LABEL[s.status] ?? s.status, badge: "bg-violet-100 text-violet-800", card: "border-violet-300 bg-violet-50/70" };
+  return { label: SLOT_STATUS_LABEL[s.status] ?? s.status, badge: "bg-slate-100 text-slate-600", card: "border-slate-200 bg-card" };
 }
 
 function SlotCard({ slot, showProfessional, professionalNames }: { slot: CalSlot; showProfessional?: boolean; professionalNames: Map<string, string> }) {
@@ -105,10 +108,10 @@ function SlotCard({ slot, showProfessional, professionalNames }: { slot: CalSlot
   const kind = slot.effective_kind ? KIND_LABEL[slot.effective_kind] ?? slot.effective_kind : null;
   const service = slot.service ?? kind ?? null;
   return (
-    <div className={`rounded-lg border px-2.5 py-2 text-xs space-y-1 ${sit.cls.split(" ")[0] === "bg-emerald-50" ? "bg-emerald-50/60" : "bg-card"}`}>
+    <div className={`rounded-lg border border-l-4 px-2.5 py-2 text-xs space-y-1 ${sit.card}`}>
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold tabular-nums">{fmtTimeRange(slot)}</span>
-        <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${sit.cls}`}>{sit.label}</span>
+        <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${sit.badge}`}>{sit.label}</span>
       </div>
       {patient ? (
         <p className="font-medium leading-tight truncate" title={patient}>{patient}</p>
@@ -128,16 +131,18 @@ function SlotCard({ slot, showProfessional, professionalNames }: { slot: CalSlot
   );
 }
 
-export function AgendaCalendar({ view, anchorDate, slots, monthDays, professionalNames, filters, onNavigate, onViewChange }: Props) {
-  // Mesmos filtros client-side da tabela "Agenda do dia".
+export function AgendaCalendar({ view, anchorDate, slots, monthDays, professionalNames, professionals, filters, onNavigate, onViewChange }: Props) {
+  const [profFilter, setProfFilter] = useState("");
+  // Filtros client-side — profissional é local do calendário; os demais
+  // vêm dos filtros da tabela abaixo (mesma fonte de dados).
   const filtered = useMemo(() => slots.filter(s => {
-    if (filters.professionalId && s.professional_id !== filters.professionalId) return false;
+    if (profFilter && s.professional_id !== profFilter) return false;
     if (filters.specialtyId && (s.effective_specialty_id ?? s.specialty_id) !== filters.specialtyId) return false;
     if (!filters.slotStatus && (s.status === "CANCELLED" || s.status === "PAST")) return false;
     if (filters.slotStatus && s.status !== filters.slotStatus) return false;
     if (filters.slotSource && s.source !== filters.slotSource) return false;
     return true;
-  }), [slots, filters]);
+  }), [slots, profFilter, filters]);
 
   const byDay = useMemo(() => {
     const m = new Map<string, CalSlot[]>();
@@ -188,7 +193,16 @@ export function AgendaCalendar({ view, anchorDate, slots, monthDays, professiona
           <h2 className="text-lg font-semibold">Calendário da agenda</h2>
           <p className="text-sm text-muted-foreground capitalize">{rangeLabel}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            className="h-9 rounded-md border bg-background px-2 text-sm max-w-48"
+            value={profFilter}
+            onChange={e => setProfFilter(e.target.value)}
+            aria-label="Filtrar por profissional"
+          >
+            <option value="">Todos os profissionais</option>
+            {professionals.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
           <div className="flex rounded-lg border">
             {(["day", "week", "month"] as CalView[]).map(v => (
               <button

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle } from "lucide-react";
 import { AgendaCalendar, type CalMonthDay, type CalSlot, type CalView } from "./agenda-calendar";
+import { AgendaDatePicker } from "./agenda-date-picker";
 
 type MirrorPatient = {
   id: string;
@@ -1055,7 +1056,8 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
         slots={(data.agenda.rangeSlots ?? data.agenda.slots) as unknown as CalSlot[]}
         monthDays={data.agenda.month ?? []}
         professionalNames={professionalNames}
-        filters={{ professionalId, specialtyId, slotStatus, slotSource }}
+        professionals={medProfessionals.map(p => ({ id: p.id, name: p.name }))}
+        filters={{ specialtyId, slotStatus, slotSource }}
         onNavigate={(d) => { setCalView("day"); setDate(d); }}
         onViewChange={setCalView}
       />
@@ -1063,7 +1065,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
         <h2 className="text-lg font-semibold">Agenda do dia</h2>
         <div className="flex flex-wrap gap-3">
           <label className="text-sm flex flex-col">Data
-            <Input type="date" value={date} onChange={e => setDate(e.target.value)} className="mt-1" />
+            <AgendaDatePicker value={date} onChange={setDate} />
           </label>
           <label className="text-sm flex flex-col">Profissional
             <select className={`${selectClass} mt-1`} value={professionalId} onChange={e => setProfessionalId(e.target.value)}>
