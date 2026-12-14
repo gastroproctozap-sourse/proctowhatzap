@@ -177,3 +177,34 @@ test("horário por extenso: 'para as dez' → minHour 10", () => {
   // "para uma consulta" NÃO é horário
   assert.equal(extractTemporal("quero agendar para uma consulta", NOW).minHour, undefined);
 });
+
+// ---------- Perguntas sobre atributos do profissional → info (RAG) ----------
+
+test("'dr X tem mestrado?' é info, não agenda — 'tem' é cópula", () => {
+  for (const q of [
+    "dr acacio tem mestrado",
+    "o dr acacio tem mestrado?",
+    "o dr acacio é especialista?",
+    "a dra tem CRM?",
+    "o médico tem doutorado?",
+    "dr acacio é titular do colégio?",
+    "o dr acacio é mestre?",
+  ]) {
+    const a = analyzePatientMessage(q, NOW);
+    assert.equal(a.kind, "info", `"${q}" deveria ser info, veio ${a.kind}`);
+  }
+});
+
+test("pedidos de agenda com profissional continuam schedule", () => {
+  for (const q of [
+    "quero agendar consulta com dr acacio",
+    "tem horário com o dr acacio na sexta?",
+    "dr acacio tem horário de manhã?",
+    "quero médico especialista em proctologia",
+    "preciso marcar retorno com o dr acacio",
+    "tem doutor disponível sábado?",
+  ]) {
+    const a = analyzePatientMessage(q, NOW);
+    assert.equal(a.kind, "schedule", `"${q}" deveria ser schedule, veio ${a.kind}`);
+  }
+});

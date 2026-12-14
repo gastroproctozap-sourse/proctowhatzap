@@ -119,6 +119,23 @@ const DR_NAME = /\b(?:dr|dra|doutor|doutora)\.?\s+([a-zà-ú]{2,})/i;
 // Termos de disponibilidade: "tem médico quinta?", "há horário amanhã?"
 const AVAILABILITY_TERMS = /\b(medico|médico|profissional|horario|horário|vaga|vagas|disponibilidade|grade|atendimento)\b/i;
 
+// Atributos/crendenciais do profissional — "tem mestrado", "é titular",
+// "tem CRM". Quando o sujeito é o médico (dr./médico/especialista) e o
+// predicado é credencial, a mensagem é dúvida informativa, não agenda.
+const PROFESSIONAL_ATTRIBUTE =
+  /\b(mestrado|mestra|mestre|doutorado|doutora|especializa[cç][aã]o|especialista|crm|rqe|t[ií]tulo|forma[cç][aã]o|formado|formada|graduad[oa]|p[oó]s-?gradua|atua|atua[cç][aã]o|experi[eê]ncia|biografia|curr[ií]culo|membro|titular|professor|livro|artigo|publica[cç][aã]o|publicado|publishes)\b/i;
+
+// Verbos/substantivos de PEDIDO de agenda — "quero médico especialista",
+// "preciso de consulta com doutor" são agendamento mesmo citando o
+// profissional. A cópula informativa ("tem", "é", "atua") não entra aqui.
+const SCHEDULE_REQUEST =
+  /\b(quero|queria|gostaria|preciso|solicito|vou|podemos|pode|posso|poderia|fazer|realizar|agendar|marcar|remarcar|verificar|consulta|exame|retorno|horario|horário|vaga|disponibilidade|atendimento|preco|preço|valor|custa|custo)\b/i;
+
+// Sujeito "profissional" genérico para perguntas de atributo — "o médico
+// tem doutorado?", "a profissional é titular?". Não inclui termos de
+// disponibilidade (horário, vaga) para não desviar perguntas de agenda.
+const PROFESSIONAL_SUBJECT = /\b(dr|dra|doutor|doutora|m[eé]dic[oa]s?|profissional|especialista)\b/i;
+
 const INFO_TOPIC_PATTERNS: Array<[RegExp, string]> = [
   [/preparo|jejum|jejum|como me preparar/, "preparo"],
   [/valor|preco|preço|custa|custam|quanto|qto|qt\b|preço|preco/, "preco"],
@@ -335,6 +352,22 @@ export function analyzePatientMessage(message: string, now: Date = new Date()): 
       out.secondaryIntents.push("schedule");
       if (service) out.service = service;
     }
+    return out;
+  }
+
+  // Pergunta sobre ATRIBUTOS do profissional ("dr X tem mestrado?",
+  // "a dra é titular?") é informativa: "tem"/"é" aqui são cópula, não
+  // pedido de disponibilidade. Sem verbo de ação de agenda, sem
+  // substantivo de serviço e sem lead de disponibilidade ("tem médico
+  // amanhã?"), classifica como info para ir ao RAG.
+  if (!ACTION_SCHEDULE.test(n)
+    && !SCHEDULE_REQUEST.test(n)
+    && (DR_NAME.test(n) || SPECIALIST_ANY.test(n) || PROFESSIONAL_SUBJECT.test(n))
+    && PROFESSIONAL_ATTRIBUTE.test(n)
+    && !/^\s*(tem|há|ha|existe|tem como|da para|dá para)\b/i.test(text.trim())
+    && !SERVICE_NOUNS.some(([re]) => re.test(n))) {
+    out.kind = "info";
+    out.infoTopic = infoTopic;
     return out;
   }
 
