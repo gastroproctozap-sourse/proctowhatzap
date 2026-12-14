@@ -3,7 +3,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { RefreshCw, Search, CalendarClock } from "lucide-react";
+import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle } from "lucide-react";
+import { AgendaCalendar, type CalMonthDay, type CalSlot, type CalView } from "./agenda-calendar";
 
 type MirrorPatient = {
   id: string;
@@ -163,17 +164,37 @@ type MirrorAppointment = {
   slot?: { starts_at: string; service: string | null; status: string } | null;
 };
 
+type MirrorKpis = {
+  date: string | null;
+  total: number;
+  confirmed: number;
+  pending: number;
+  cancelled: number;
+  review: number;
+};
+
 type MirrorData = {
   patients: MirrorPatient[];
   requests: MirrorRequest[];
   sync: SyncState[];
   catalog: { specialties: CatalogItem[]; professionals: CatalogItem[]; procedures?: CatalogItem[] };
-  agenda: { date: string | null; slots: MirrorSlot[]; appointments: MirrorAppointment[] };
+  kpis?: MirrorKpis;
+  agenda: {
+    date: string | null;
+    view?: CalView;
+    from?: string | null;
+    to?: string | null;
+    slots: MirrorSlot[];
+    rangeSlots?: CalSlot[];
+    appointments: MirrorAppointment[];
+    month?: CalMonthDay[];
+  };
 };
 
 const EMPTY: MirrorData = {
   patients: [], requests: [], sync: [],
   catalog: { specialties: [], professionals: [] },
+  kpis: { date: null, total: 0, confirmed: 0, pending: 0, cancelled: 0, review: 0 },
   agenda: { date: null, slots: [], appointments: [] },
 };
 
@@ -270,6 +291,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
   const [requestSpecialtyId, setRequestSpecialtyId] = useState("");
   const [requestDate, setRequestDate] = useState("");
   const [requestConfirmation, setRequestConfirmation] = useState("");
+  const [calView, setCalView] = useState<CalView>("day");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
@@ -327,6 +349,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       if (requestSpecialtyId) params.set("specialty_id", requestSpecialtyId);
       if (requestDate) params.set("request_date", requestDate);
       if (requestConfirmation) params.set("confirmation", requestConfirmation);
+      if (date) params.set("view", calView);
       const result = await api<MirrorData>(`/api/clinic/mirror?${params}`);
       setData({ ...EMPTY, ...result, catalog: result.catalog ?? EMPTY.catalog, agenda: result.agenda ?? EMPTY.agenda });
     } catch (e) {
@@ -334,7 +357,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
     } finally {
       setLoading(false);
     }
-  }, [status, date, requestQuery, requestProfessionalId, requestSpecialtyId, requestDate, requestConfirmation]);
+  }, [status, date, requestQuery, requestProfessionalId, requestSpecialtyId, requestDate, requestConfirmation, calView]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -1007,6 +1030,35 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       {error && <p role="alert" className="rounded-lg border border-red-400 p-3 text-red-600">{error}</p>}
 
       {view === "agenda" && (<>
+      {data.kpis && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {([
+            { label: "Agendamentos do dia", value: data.kpis.total, icon: CalendarDays, cls: "text-primary" },
+            { label: "Confirmados", value: data.kpis.confirmed, icon: CheckCircle2, cls: "text-emerald-600" },
+            { label: "Pendentes de confirmação", value: data.kpis.pending, icon: Clock, cls: "text-amber-600" },
+            { label: "Cancelados", value: data.kpis.cancelled, icon: XCircle, cls: "text-red-600" },
+            { label: "Pendências de revisão", value: data.kpis.review, icon: AlertTriangle, cls: "text-violet-600" },
+          ]).map(k => (
+            <div key={k.label} className="rounded-xl border bg-card p-4 flex items-center gap-3">
+              <k.icon className={`h-6 w-6 shrink-0 ${k.cls}`} />
+              <div>
+                <p className="text-2xl font-semibold leading-none">{k.value}</p>
+                <p className="text-xs text-muted-foreground mt-1">{k.label}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <AgendaCalendar
+        view={calView}
+        anchorDate={date}
+        slots={(data.agenda.rangeSlots ?? data.agenda.slots) as unknown as CalSlot[]}
+        monthDays={data.agenda.month ?? []}
+        professionalNames={professionalNames}
+        filters={{ professionalId, specialtyId, slotStatus, slotSource }}
+        onNavigate={(d) => { setCalView("day"); setDate(d); }}
+        onViewChange={setCalView}
+      />
       <section className="rounded-xl border bg-card p-5 space-y-4">
         <h2 className="text-lg font-semibold">Agenda do dia</h2>
         <div className="flex flex-wrap gap-3">

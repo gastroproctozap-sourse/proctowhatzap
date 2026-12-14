@@ -11,6 +11,7 @@ import {
   listPatients,
   listRequests,
   type AppointmentRequestStatus,
+  type ClinicSlot,
 } from "@/lib/clinic/agenda-store";
 import { StoreError, store, scope } from "@/lib/supabase/store";
 import { listClassifications, effectiveSlotKind, createUnifiedSlotContext, listScheduleRules, type ScheduleRule } from "@/lib/clinic/slot-agenda";
@@ -70,6 +71,10 @@ export async function GET(request: NextRequest) {
       : undefined;
     const dateParam = query.get("date")?.trim() || "";
     const date = DATE_RE.test(dateParam) ? dateParam : null;
+    // Visualização do calendário: dia (padrão), semana ou mês — a janela
+    // de datas muda, mas todas as fontes continuam as mesmas.
+    const viewParam = query.get("view")?.trim().toLowerCase();
+    const agendaView = viewParam === "week" || viewParam === "month" ? viewParam : "day";
     // Filtros da fila de solicitações (recepção): busca por paciente ou
     // protocolo, profissional, especialidade e data do horário solicitado.
     const rq = query.get("rq")?.trim() || "";
@@ -128,19 +133,55 @@ export async function GET(request: NextRequest) {
       from: new Date(`${d}T00:00:00-03:00`).toISOString(),
       to: new Date(`${d}T23:59:59.999-03:00`).toISOString(),
     });
+    // Janelas America/Sao_Paulo (UTC-3 fixo) para semana/mês.
+    const spDate = (d: string) => new Date(`${d}T00:00:00-03:00`);
+    const addDaysSP = (d: Date, n: number) => new Date(d.getTime() + n * 86_400_000);
+    const rangeWindow = (() => {
+      if (!date) return null;
+      if (agendaView === "week") {
+        const wd = new Date(Date.parse(`${date}T12:00:00-03:00`) - 3 * 3_600_000).getUTCDay();
+        const from = addDaysSP(spDate(date), -((wd + 6) % 7));
+        const to = addDaysSP(from, 7);
+        return { from: from.toISOString(), to: new Date(to.getTime() - 1).toISOString() };
+      }
+      if (agendaView === "month") {
+        const [y, m] = date.split("-").map(Number);
+        const from = new Date(`${date.slice(0, 7)}-01T00:00:00-03:00`);
+        const last = new Date(Date.UTC(y, m, 0));
+        const to = new Date(`${last.getUTCFullYear()}-${String(last.getUTCMonth() + 1).padStart(2, "0")}-${String(last.getUTCDate()).padStart(2, "0")}T23:59:59.999-03:00`);
+        return { from: from.toISOString(), to: to.toISOString() };
+      }
+      return null;
+    })();
     const daySlotsP = date
       ? listMirrorSlots({ ...dayWindow(date), status: "", limit: 200 }).catch(() => [])
       : Promise.resolve([]);
     const requestDaySlotsP = requestDate && requestDate !== date
       ? listMirrorSlots({ ...dayWindow(requestDate), status: "", limit: 200 }).catch(() => [])
       : daySlotsP;
-    const [daySlots, requestDaySlots, scheduleRules] = await Promise.all([daySlotsP, requestDaySlotsP,
+    // Semana: consulta direta à tabela (a RPC tem cap de 200 e não cobre
+    // janelas maiores). Mês não precisa de slots — o resumo vem de
+    // appointments + solicitações, volumes pequenos.
+    const rangeSlotsP = agendaView === "week" && rangeWindow
+      ? store<ClinicSlot[]>(
+          `clinic_slots?${scope({
+            select: "id,clinic_id,source,source_slot_key,service,starts_at,ends_at,status,professional_id,specialty_id,is_local_request,source_synced_at",
+            order: "starts_at.asc",
+            limit: "1000",
+          })}&starts_at=gte.${rangeWindow.from}&starts_at=lte.${rangeWindow.to}`,
+          { method: "GET" },
+        ).catch(() => [] as ClinicSlot[])
+      : Promise.resolve([] as ClinicSlot[]);
+    const [daySlots, requestDaySlots, scheduleRules, rangeSlots] = await Promise.all([daySlotsP, requestDaySlotsP,
       listScheduleRules({ activeOnly: true }).catch(() => [] as ScheduleRule[]),
+      rangeSlotsP,
     ]);
-    // Overlay de classificação do atendente sobre os slots do dia —
+    // Overlay de classificação do atendente sobre os slots exibidos —
     // a classe efetiva (override ?? derivada do serviço) orienta a UI
-    // e a IA; o sync do espelho nunca a sobrescreve.
-    const dayClassifications = await listClassifications(daySlots.map(s => s.id)).catch(() => new Map());
+    // e a IA; o sync do espelho nunca a sobrescreve. Cobre dia + semana.
+    const dayClassifications = await listClassifications(
+      [...daySlots, ...rangeSlots].map(s => s.id),
+    ).catch(() => new Map());
     const requestDateSlotIds = requestDate
       ? new Set(requestDaySlots.map(s => s.id))
       : null;
@@ -210,30 +251,28 @@ export async function GET(request: NextRequest) {
 
     // Agenda do dia selecionado: slots do espelho (disponíveis + ocupados)
     // em janela America/Sao_Paulo (UTC-3 fixo, sem horário de verão).
-    let slots: Array<Record<string, unknown>> = [];
-    {
-      // Enriquecimento por slot: agendamento oficial confirmado na origem
-      // (com paciente) e solicitações WhatsApp pendentes — nunca fundidos.
-      const apptBySlot = new Map(appointments.map(a => [a.slot_id, a]));
-      const pendingBySlot = new Map<string, number>();
-      const pendingDetailsBySlot = new Map<string, Array<{ id: string; patient_name: string | null; protocol: string }>>();
-      for (const r of pendingRequests) {
-        if (!r.slot_id || !["PENDING", "PENDING_SYNC"].includes(r.status)) continue;
-        pendingBySlot.set(r.slot_id, (pendingBySlot.get(r.slot_id) ?? 0) + 1);
-        const list = pendingDetailsBySlot.get(r.slot_id) ?? [];
-        list.push({
-          id: r.id,
-          patient_name: requestPatientById.get(r.patient_id)?.full_name ?? null,
-          protocol: r.id.slice(0, 8).toUpperCase(),
-        });
-        pendingDetailsBySlot.set(r.slot_id, list);
-      }
-      const unifiedCtx = createUnifiedSlotContext(scheduleRules, daySlots);
-      // Especialidade efetiva com a mesma precedência da oferta real:
-      // procedimento da regra/classificação > vínculo padrão do médico >
-      // specialty_id materializado no slot. Carregado uma vez por request.
-      const resolveSpecialty = buildSpecialtyResolver(scheduleRules, [...procedures, ...profSpecLinks]);
-      slots = daySlots.map(s => {
+    // O enriquecimento é o mesmo para dia e semana — só muda a janela.
+    const apptBySlot = new Map(appointments.map(a => [a.slot_id, a]));
+    const pendingBySlot = new Map<string, number>();
+    const pendingDetailsBySlot = new Map<string, Array<{ id: string; patient_name: string | null; protocol: string }>>();
+    for (const r of pendingRequests) {
+      if (!r.slot_id || !["PENDING", "PENDING_SYNC"].includes(r.status)) continue;
+      pendingBySlot.set(r.slot_id, (pendingBySlot.get(r.slot_id) ?? 0) + 1);
+      const list = pendingDetailsBySlot.get(r.slot_id) ?? [];
+      list.push({
+        id: r.id,
+        patient_name: requestPatientById.get(r.patient_id)?.full_name ?? null,
+        protocol: r.id.slice(0, 8).toUpperCase(),
+      });
+      pendingDetailsBySlot.set(r.slot_id, list);
+    }
+    // Especialidade efetiva com a mesma precedência da oferta real:
+    // procedimento da regra/classificação > vínculo padrão do médico >
+    // specialty_id materializado no slot. Carregado uma vez por request.
+    const resolveSpecialty = buildSpecialtyResolver(scheduleRules, [...procedures, ...profSpecLinks]);
+    const enrichAgendaSlots = (rows: ClinicSlot[]) => {
+      const unifiedCtx = createUnifiedSlotContext(scheduleRules, rows);
+      return rows.map(s => {
         const appt = apptBySlot.get(s.id);
         const classification = dayClassifications.get(s.id) ?? null;
         // Slots reais XCLINIC: classe efetiva pelo motor unificado
@@ -268,15 +307,28 @@ export async function GET(request: NextRequest) {
           pending_request_details: pendingDetailsBySlot.get(s.id) ?? [],
         };
       });
-    }
+    };
+    const slots = enrichAgendaSlots(daySlots);
+    // rangeSlots alimenta o calendário: dia reutiliza os slots do dia,
+    // semana usa a janela ampliada, mês não carrega slots (resumo vem
+    // de appointments + solicitações).
+    const rangeAgendaSlots = agendaView === "week"
+      ? enrichAgendaSlots(rangeSlots)
+      : agendaView === "day" ? slots : [];
 
     // Enriquece solicitações com o horário do slot e a ficha do paciente
     // (somente roles autorizados chegam aqui — dados pessoais protegidos).
+    // slotStarts cobre também pendentes/canceladas para os KPIs e o mês.
     const requestSlotIds = [...new Set(requests.map(r => r.slot_id).filter((x): x is string => !!x))];
+    const kpiRequestIds = [...new Set(
+      [...pendingRequests, ...allRequests.filter(r => r.status === "CANCELLED")]
+        .map(r => r.slot_id).filter((x): x is string => !!x),
+    )];
+    const allSlotStartIds = [...new Set([...requestSlotIds, ...kpiRequestIds])];
     let slotStarts = new Map<string, string>();
-    if (requestSlotIds.length) {
+    if (allSlotStartIds.length) {
       const rows = await fetchByIds<{ id: string; starts_at: string }>(
-        "clinic_slots", requestSlotIds, "id,starts_at",
+        "clinic_slots", allSlotStartIds, "id,starts_at",
       ).catch(() => [] as Array<{ id: string; starts_at: string }>);
       slotStarts = new Map(rows.map(r => [r.id, r.starts_at]));
     }
@@ -305,8 +357,88 @@ export async function GET(request: NextRequest) {
       };
     });
 
+    // ---------- KPIs do dia-âncora + resumo do mês ----------
+    // Tudo derivado das mesmas fontes — nenhuma contagem fictícia.
+    const spDayKey = (iso: string) => new Date(Date.parse(iso) - 3 * 3_600_000).toISOString().slice(0, 10);
+    const anchorDay = date ?? null;
+    const requestStartInDay = (r: (typeof allRequests)[number]) => {
+      if (!anchorDay || !r.slot_id) return false;
+      const st = slotStarts.get(r.slot_id);
+      return !!st && spDayKey(st) === anchorDay;
+    };
+    const dayAppointments = anchorDay
+      ? appointments.filter(a => a.slot?.starts_at && spDayKey(a.slot.starts_at) === anchorDay)
+      : [];
+    const confirmedDay = dayAppointments.filter(a => a.status === "CONFIRMED");
+    const cancelledApptDay = dayAppointments.filter(a => a.status === "CANCELLED");
+    const pendingDay = anchorDay ? pendingRequests.filter(requestStartInDay) : [];
+    const cancelledReqDay = anchorDay
+      ? allRequests.filter(r => r.status === "CANCELLED" && requestStartInDay(r))
+      : [];
+    const reviewEvents = await store<Array<{ id: string }>>(
+      `clinic_attendance_results?${scope({
+        result: "eq.CONFIRMATION_NEEDS_REVIEW",
+        select: "id",
+        limit: "500",
+      })}&created_at=gte.${new Date(Date.now() - 30 * 86_400_000).toISOString()}`,
+      { method: "GET" },
+    ).catch(() => [] as Array<{ id: string }>);
+    const kpis = {
+      date: anchorDay,
+      total: confirmedDay.length + pendingDay.length + cancelledApptDay.length + cancelledReqDay.length,
+      confirmed: confirmedDay.length,
+      pending: pendingDay.length,
+      cancelled: cancelledApptDay.length + cancelledReqDay.length,
+      review: reviewEvents.length,
+    };
+
+    // Resumo mensal esparso: apenas dias com atividade. Itens confirmados
+    // truncados em 4 por dia + contador — o detalhe fica na visão diária.
+    const monthDays: Array<Record<string, unknown>> = [];
+    if (agendaView === "month" && rangeWindow) {
+      const byDay = new Map<string, { confirmed: Array<{ time: string; label: string; status: string }>; pending: number; cancelled: number }>();
+      const bucket = (d: string) => {
+        let b = byDay.get(d);
+        if (!b) { b = { confirmed: [], pending: 0, cancelled: 0 }; byDay.set(d, b); }
+        return b;
+      };
+      for (const a of appointments) {
+        const st = a.slot?.starts_at;
+        if (!st) continue;
+        const d = spDayKey(st);
+        if (d < rangeWindow.from.slice(0, 10) || d > rangeWindow.to.slice(0, 10)) continue;
+        const b = bucket(d);
+        if (a.status === "CONFIRMED") {
+          b.confirmed.push({
+            time: new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }).format(new Date(st)),
+            label: a.patient?.full_name ?? a.slot?.service ?? "Agendamento",
+            status: a.status,
+          });
+        } else if (a.status === "CANCELLED") b.cancelled++;
+      }
+      for (const r of allRequests) {
+        if (!["PENDING", "PENDING_SYNC", "CANCELLED"].includes(r.status) || !r.slot_id) continue;
+        const st = slotStarts.get(r.slot_id);
+        if (!st) continue;
+        const d = spDayKey(st);
+        if (d < rangeWindow.from.slice(0, 10) || d > rangeWindow.to.slice(0, 10)) continue;
+        const b = bucket(d);
+        if (r.status === "CANCELLED") b.cancelled++;
+        else b.pending++;
+      }
+      for (const [d, b] of [...byDay.entries()].sort()) {
+        monthDays.push({
+          date: d,
+          confirmed: b.confirmed.slice(0, 4),
+          confirmedMore: Math.max(0, b.confirmed.length - 4),
+          pending: b.pending,
+          cancelled: b.cancelled,
+        });
+      }
+    }
+
     return NextResponse.json(
-      { patients, requests: enrichedRequests, sync, catalog: { specialties, professionals, procedures }, agenda: { date, slots, appointments } },
+      { patients, requests: enrichedRequests, sync, catalog: { specialties, professionals, procedures }, kpis, agenda: { date, view: agendaView, from: rangeWindow?.from ?? (date ? dayWindow(date).from : null), to: rangeWindow?.to ?? (date ? dayWindow(date).to : null), slots, rangeSlots: rangeAgendaSlots, appointments, month: monthDays } },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
