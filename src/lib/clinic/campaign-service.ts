@@ -112,6 +112,7 @@ export type EligibleAppointment = {
   slotId: string | null;
   startsAt: string | null;
   serviceLabel: string | null;
+  professionalId: string | null;
   professionalName: string | null;
   kind: SlotKind | null;
   source: "WA_AKG" | "XCLINIC";
@@ -216,6 +217,33 @@ export async function renderCampaignMessage(
   return text;
 }
 
+// Mensagem de alerta personalizada (seleção manual). Placeholders:
+// {nome}, {primeiro_nome}, {servico}, {profissional}, {data}, {hora}.
+export function renderCustomCampaignMessage(
+  template: string,
+  item: Pick<EligibleAppointment, "patientName" | "serviceLabel" | "professionalName" | "startsAt">,
+): string {
+  const name = (item.patientName ?? "").trim();
+  const firstName = name.split(/\s+/)[0] ?? "";
+  let date = "";
+  let time = "";
+  if (item.startsAt) {
+    const d = new Date(Date.parse(item.startsAt) - 3 * 3600_000); // America/Sao_Paulo UTC-3
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    date = `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}`;
+    time = `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+  }
+  const map: Record<string, string> = {
+    "{nome}": name,
+    "{primeiro_nome}": firstName,
+    "{servico}": item.serviceLabel ?? "",
+    "{profissional}": item.professionalName ?? "",
+    "{data}": date,
+    "{hora}": time,
+  };
+  return template.replace(/\{(?:nome|primeiro_nome|servico|profissional|data|hora)\}/g, m => map[m] ?? m);
+}
+
 // ---------- Janela de envio ----------
 
 function localParts(iso: string): { weekday: number; minutes: number } {
@@ -317,6 +345,7 @@ export async function collectEligible(
       slotId: (slot?.id as string | null) ?? null,
       startsAt,
       serviceLabel,
+      professionalId: (slot?.professional_id as string | null) ?? null,
       professionalName,
       kind: slotKind,
       source: "XCLINIC",
@@ -350,6 +379,10 @@ export async function collectEligible(
       (typeof ctx.procedureName === "string" && ctx.procedureName) ||
       (slot?.service as string | null) ||
       null;
+    const reqProfessionalId = (slot?.professional_id as string | null) ?? null;
+    const reqProfessionalName =
+      (await deps.catalogName(reqProfessionalId).catch(() => null)) ??
+      (typeof ctx.professionalName === "string" ? ctx.professionalName : null);
     out.push({
       patientId: String(patient?.id ?? r.patient_id ?? ""),
       jid: whatsappJidFromDigits(phone),
@@ -360,7 +393,8 @@ export async function collectEligible(
       slotId: reqSlotId,
       startsAt,
       serviceLabel,
-      professionalName: null,
+      professionalId: reqProfessionalId,
+      professionalName: reqProfessionalName,
       kind: isExam ? "EXAME" : "CONSULTA",
       source: "WA_AKG",
     });
@@ -453,7 +487,7 @@ export async function handleCampaignReply(
 export async function collectCampaignRecipients(
   deps: CampaignDeps,
   campaign: CampaignRow,
-  opts?: { appointmentKeys?: string[]; initialStatus?: RecipientStatus; immediate?: boolean },
+  opts?: { appointmentKeys?: string[]; initialStatus?: RecipientStatus; immediate?: boolean; customMessage?: string },
 ): Promise<{ collected: number; skipped: number }> {
   const config = normalizeCampaignConfig(campaign.config);
   const now = deps.now();
@@ -483,15 +517,19 @@ export async function collectCampaignRecipients(
     const key = `wa-camp:${campaign.id}:${item.patientId}:${item.slotId ?? item.appointmentKey}`;
     if (existingKeys.has(key)) continue;
     // Mensagem gerada na coleta — carrega a data/hora real do
-    // agendamento e já serve de prévia ao administrador.
-    const messageText = await renderCampaignMessage(deps, {
-      kind: item.kind,
-      appointmentKind: campaign.kind,
-      patientName: item.patientName,
-      serviceLabel: item.serviceLabel,
-      professionalName: item.professionalName,
-      startsAt: item.startsAt,
-    }).catch(() => null);
+    // agendamento e já serve de prévia ao administrador. Alerta
+    // personalizado (seleção manual) substitui o template padrão.
+    const custom = opts?.customMessage?.trim();
+    const messageText = custom
+      ? renderCustomCampaignMessage(custom, item)
+      : await renderCampaignMessage(deps, {
+          kind: item.kind,
+          appointmentKind: campaign.kind,
+          patientName: item.patientName,
+          serviceLabel: item.serviceLabel,
+          professionalName: item.professionalName,
+          startsAt: item.startsAt,
+        }).catch(() => null);
     rows.push({
       clinic_id: campaign.clinic_id,
       campaign_id: campaign.id,

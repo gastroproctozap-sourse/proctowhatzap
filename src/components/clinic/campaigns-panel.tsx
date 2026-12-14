@@ -49,6 +49,7 @@ type EligibleItem = {
   phoneDigits: string | null;
   scheduledFor: string | null;
   serviceLabel: string | null;
+  professionalId: string | null;
   professionalName: string | null;
   source: string;
 };
@@ -108,6 +109,11 @@ function CampaignCard({ campaign, sessions, onSaved }: {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
   const [dateFilter, setDateFilter] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [timeFilter, setTimeFilter] = useState("");
+  const [professionalFilter, setProfessionalFilter] = useState("");
+  const [useCustomMessage, setUseCustomMessage] = useState(false);
+  const [customMessage, setCustomMessage] = useState("");
   const [preview, setPreview] = useState<{ key: string; text: string } | null>(null);
   const [history, setHistory] = useState<{ recipients: Recipient[] } | null>(null);
 
@@ -181,7 +187,10 @@ function CampaignCard({ campaign, sessions, onSaved }: {
       const res = await api<{ message: string }>("/api/clinic/campaigns/action", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "preview", kind: draft.kind, appointmentKey: key }),
+        body: JSON.stringify({
+          action: "preview", kind: draft.kind, appointmentKey: key,
+          customMessage: useCustomMessage && customMessage.trim() ? customMessage.trim() : undefined,
+        }),
       });
       setPreview({ key, text: res.message });
     } catch (e) {
@@ -189,18 +198,39 @@ function CampaignCard({ campaign, sessions, onSaved }: {
     } finally { setBusy(null); }
   };
 
+  const professionals = useMemo(() => {
+    if (!eligible) return [] as Array<{ key: string; label: string }>;
+    const map = new Map<string, string>();
+    for (const i of eligible) {
+      const key = i.professionalId ?? `name:${i.professionalName ?? ""}`;
+      if (!map.has(key)) map.set(key, i.professionalName ?? "Sem profissional");
+    }
+    return [...map.entries()].map(([key, label]) => ({ key, label })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [eligible]);
+
   const filtered = useMemo(() => {
     if (!eligible) return [];
     const q = filter.trim().toLowerCase();
     return eligible.filter(i => {
       if (q && !(i.patientName ?? "").toLowerCase().includes(q) && !(i.phoneDigits ?? "").includes(q)) return false;
-      if (dateFilter) {
+      if (professionalFilter) {
+        const key = i.professionalId ?? `name:${i.professionalName ?? ""}`;
+        if (key !== professionalFilter) return false;
+      }
+      if (dateFilter || dateTo) {
         const d = i.scheduledFor ? new Date(i.scheduledFor).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) : "";
-        if (d !== dateFilter) return false;
+        if (!d) return false;
+        if (dateFilter && d < dateFilter) return false;
+        if (dateTo && d > dateTo) return false;
+      }
+      if (timeFilter) {
+        if (!i.scheduledFor) return false;
+        const t = new Date(i.scheduledFor).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hour12: false });
+        if (t !== timeFilter) return false;
       }
       return true;
     });
-  }, [eligible, filter, dateFilter]);
+  }, [eligible, filter, professionalFilter, dateFilter, dateTo, timeFilter]);
 
   const toggle = (key: string) => setSelected(s => {
     const n = new Set(s);
@@ -212,8 +242,12 @@ function CampaignCard({ campaign, sessions, onSaved }: {
 
   const queueSelected = async () => {
     if (!selected.size) { setMessage("Selecione ao menos um paciente."); return; }
+    if (useCustomMessage && !customMessage.trim()) { setMessage("Escreva a mensagem de alerta ou desmarque 'mensagem personalizada'."); return; }
     if (!window.confirm(`Confirmar o enfileiramento de ${selected.size} mensagem(ns) da ${draft.name}?`)) return;
-    await action("queue", { appointmentKeys: [...selected] });
+    await action("queue", {
+      appointmentKeys: [...selected],
+      customMessage: useCustomMessage ? customMessage.trim() : undefined,
+    });
   };
 
   const sendNow = async () => {
@@ -335,17 +369,28 @@ function CampaignCard({ campaign, sessions, onSaved }: {
         {message && <span className="text-sm text-muted-foreground">{message}</span>}
       </div>
 
-      {/* Seleção manual */}
+      {/* Seleção manual — pacientes confirmados pela recepção */}
       <div className="border-t pt-4 space-y-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <h3 className="font-medium">Seleção manual de destinatários</h3>
+          <h3 className="font-medium">Destinatários — pacientes confirmados</h3>
           <Button size="sm" variant="outline" onClick={loadEligible} disabled={busy === "eligible"}>
-            <ListChecks className="h-4 w-4 mr-1" /> Carregar elegíveis
+            <ListChecks className="h-4 w-4 mr-1" /> Carregar confirmados
           </Button>
           {eligible && (
             <>
               <Input className="w-48" placeholder="Buscar por nome ou telefone" value={filter} onChange={e => setFilter(e.target.value)} />
-              <Input className="w-36" type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} />
+              <select
+                className="border rounded px-2 py-1.5 text-sm bg-background"
+                value={professionalFilter}
+                onChange={e => setProfessionalFilter(e.target.value)}
+              >
+                <option value="">Todos os profissionais</option>
+                {professionals.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+              </select>
+              <Input className="w-36" type="date" title="Data inicial" value={dateFilter} onChange={e => setDateFilter(e.target.value)} />
+              <span className="text-sm text-muted-foreground">até</span>
+              <Input className="w-36" type="date" title="Data final" value={dateTo} onChange={e => setDateTo(e.target.value)} />
+              <Input className="w-24" type="time" title="Hora do agendamento" value={timeFilter} onChange={e => setTimeFilter(e.target.value)} />
               <span className="text-sm text-muted-foreground">{filtered.length} de {eligible.length}</span>
               <Button size="sm" variant="outline" onClick={toggleAll}>
                 {selected.size === filtered.length && filtered.length ? "Desmarcar todos" : "Selecionar todos filtrados"}
@@ -360,6 +405,43 @@ function CampaignCard({ campaign, sessions, onSaved }: {
           )}
         </div>
 
+        {/* Mensagem de alerta personalizada */}
+        {eligible && (
+          <div className="rounded border p-3 space-y-2">
+            <label className="text-sm flex items-center gap-2">
+              <input type="checkbox" checked={useCustomMessage} onChange={e => setUseCustomMessage(e.target.checked)} />
+              <span className="font-medium">Enviar alerta personalizado</span>
+              <span className="text-muted-foreground">— substitui o lembrete padrão (ex.: aviso sobre consulta ou exame)</span>
+            </label>
+            {useCustomMessage && (
+              <>
+                <textarea
+                  className="w-full border rounded px-3 py-2 text-sm bg-background min-h-[80px]"
+                  placeholder={"Ex.: Alerta: {nome}, seu exame {servico} está marcado para {data} às {hora} com {profissional}. Se precisar remarcar, responda por aqui."}
+                  value={customMessage}
+                  onChange={e => setCustomMessage(e.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Placeholders: {"{nome}"}, {"{primeiro_nome}"}, {"{servico}"}, {"{profissional}"}, {"{data}"}, {"{hora}"}.
+                  Use o ícone de olho na linha do paciente para pré-visualizar a mensagem renderizada.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Resumo dos selecionados — nome e telefone */}
+        {selected.size > 0 && (
+          <div className="rounded border bg-muted/40 p-2 text-sm">
+            <span className="font-medium">{selected.size} selecionado(s): </span>
+            <span className="text-muted-foreground">
+              {eligible?.filter(i => selected.has(i.appointmentKey))
+                .map(i => `${i.patientName ?? "—"} (${i.phoneDigits ?? "s/ telefone"})`)
+                .join(" · ")}
+            </span>
+          </div>
+        )}
+
         {eligible && (
           <div className="max-h-80 overflow-auto rounded border">
             <table className="w-full text-sm">
@@ -370,6 +452,7 @@ function CampaignCard({ campaign, sessions, onSaved }: {
                   <th className="p-2 text-left">Telefone</th>
                   <th className="p-2 text-left">Agendamento</th>
                   <th className="p-2 text-left">Serviço</th>
+                  <th className="p-2 text-left">Profissional</th>
                   <th className="p-2 text-left">Origem</th>
                   <th className="p-2"></th>
                 </tr>
@@ -381,7 +464,8 @@ function CampaignCard({ campaign, sessions, onSaved }: {
                     <td className="p-2">{i.patientName ?? "—"}</td>
                     <td className="p-2">{i.phoneDigits ?? "—"}</td>
                     <td className="p-2">{fmtDate(i.scheduledFor)}</td>
-                    <td className="p-2">{i.serviceLabel ?? i.professionalName ?? "—"}</td>
+                    <td className="p-2">{i.serviceLabel ?? "—"}</td>
+                    <td className="p-2">{i.professionalName ?? "—"}</td>
                     <td className="p-2">{i.source === "XCLINIC" ? "XClinic" : "WA-AKG"}</td>
                     <td className="p-2">
                       <Button size="sm" variant="ghost" onClick={() => showPreview(i.appointmentKey)} disabled={busy === `preview-${i.appointmentKey}`}>
@@ -390,7 +474,7 @@ function CampaignCard({ campaign, sessions, onSaved }: {
                     </td>
                   </tr>
                 ))}
-                {!filtered.length && <tr><td colSpan={7} className="p-4 text-center text-muted-foreground">Nenhum paciente elegível.</td></tr>}
+                {!filtered.length && <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">Nenhum paciente confirmado.</td></tr>}
               </tbody>
             </table>
           </div>

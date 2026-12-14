@@ -7,6 +7,7 @@ import {
   collectEligible,
   dispatchCampaign,
   renderCampaignMessage,
+  renderCustomCampaignMessage,
   resendCampaignRecipient,
   type CampaignKind,
   type CampaignRow,
@@ -57,6 +58,7 @@ export async function POST(request: NextRequest) {
           phoneDigits: i.phoneDigits,
           scheduledFor: i.startsAt,
           serviceLabel: i.serviceLabel,
+          professionalId: i.professionalId,
           professionalName: i.professionalName,
           source: i.source,
         })),
@@ -68,14 +70,17 @@ export async function POST(request: NextRequest) {
     const items = await collectEligible(deps, kind, now);
     const item = items.find(i => i.appointmentKey === key);
     if (!item) return NextResponse.json({ error: "Agendamento não elegível ou não encontrado." }, { status: 404 });
-    const message = await renderCampaignMessage(deps, {
-      kind: item.kind,
-      appointmentKind: kind,
-      patientName: item.patientName,
-      serviceLabel: item.serviceLabel,
-      professionalName: item.professionalName,
-      startsAt: item.startsAt,
-    });
+    const custom = typeof body.customMessage === "string" ? body.customMessage.trim() : "";
+    const message = custom
+      ? renderCustomCampaignMessage(custom, item)
+      : await renderCampaignMessage(deps, {
+          kind: item.kind,
+          appointmentKind: kind,
+          patientName: item.patientName,
+          serviceLabel: item.serviceLabel,
+          professionalName: item.professionalName,
+          startsAt: item.startsAt,
+        });
     return NextResponse.json({ message });
   }
 
@@ -90,15 +95,19 @@ export async function POST(request: NextRequest) {
     const keys = Array.isArray(body.appointmentKeys)
       ? body.appointmentKeys.filter((k): k is string => typeof k === "string")
       : undefined;
+    const customMessage = typeof body.customMessage === "string" && body.customMessage.trim()
+      ? body.customMessage.trim()
+      : undefined;
     const result = await collectCampaignRecipients(deps, campaign, {
       appointmentKeys: keys,
       initialStatus: "QUEUED",
       immediate: true,
+      customMessage,
     });
     await deps.recordEvent({
       campaignId: campaign.id,
       event: "CAMPAIGN_MANUAL_QUEUE",
-      payload: { kind, keys: keys?.length ?? "all", ...result, actorId: access.user.id },
+      payload: { kind, keys: keys?.length ?? "all", customMessage: !!customMessage, ...result, actorId: access.user.id },
     }).catch(() => {});
     return NextResponse.json(result);
   }
