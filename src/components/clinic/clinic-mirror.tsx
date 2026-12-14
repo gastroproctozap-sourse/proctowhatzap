@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle } from "lucide-react";
@@ -271,7 +272,8 @@ async function api<T>(url: string): Promise<T> {
   return result;
 }
 
-export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings" }) {
+export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings" | "pendencias" }) {
+  const router = useRouter();
   const [data, setData] = useState<MirrorData>(EMPTY);
   const [status, setStatus] = useState("");
   const [date, setDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
@@ -832,12 +834,23 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
     void loadDetail(id);
   }, [expandedRequest, loadDetail]);
 
-  // Cartão do kanban abre a mesma ficha da tabela — o scroll leva a
-  // recepção até a seção de solicitações onde as ações são registradas.
-  const openFromKanban = useCallback((id: string) => {
+  // Cartão do kanban (aba Pendências) navega para a agenda com a ficha
+  // da solicitação aberta — as ações de recepção ficam na tabela.
+  const openKanbanRequest = useCallback((id: string) => {
+    router.push(`/dashboard/clinic/mirror?request=${id}`);
+  }, [router]);
+
+  // Atalho ?request=<id>: abre a ficha correspondente na tabela de
+  // solicitações e remove o parâmetro da URL.
+  useEffect(() => {
+    if (view !== "agenda") return;
+    const id = new URLSearchParams(window.location.search).get("request");
+    if (!id) return;
+    window.history.replaceState(null, "", window.location.pathname);
     toggleRequest(id);
     requestsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [toggleRequest]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   const submitAction = useCallback(async () => {
     if (!expandedRequest) return;
@@ -883,6 +896,17 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
     () => new Map(data.catalog.specialties.map(s => [s.id, s.name])),
     [data.catalog.specialties],
   );
+  // Kanban da aba Pendências filtrado pela data-âncora (padrão: hoje,
+  // o mesmo estado `date` da agenda). Solicitações sem horário
+  // reservado não têm data — aparecem em qualquer filtro.
+  const kanbanDayItems = useMemo(() => {
+    const day = date;
+    return (data.kanban ?? []).filter(it => {
+      if (!it.slot_starts_at) return true;
+      const d = new Date(Date.parse(it.slot_starts_at) - 3 * 3_600_000).toISOString().slice(0, 10);
+      return d === day;
+    });
+  }, [data.kanban, date]);
   // Vínculos só podem apontar para profissionais reais do XClinic —
   // registros DEMO (XCLINIC_DEMO/WA_AKG) nunca aparecem no seletor.
   const realProfessionals = useMemo(
@@ -1012,7 +1036,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
     <div className="mx-auto max-w-7xl space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold"><CalendarClock /> {view === "settings" ? "Configurações de agendas" : "Agenda da clínica"}</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-semibold"><CalendarClock /> {view === "settings" ? "Configurações de agendas" : view === "pendencias" ? "Pendências" : "Agenda da clínica"}</h1>
           <p className="text-sm text-muted-foreground mt-1">
             Base operacional Supabase{lastSync ? ` · última sincronização ${formatDate(lastSync)}` : " · aguardando primeira sincronização"}
           </p>
@@ -1508,12 +1532,27 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
           </div>
         )}
       </section>
+      </>)}
 
+      {view === "pendencias" && (<>
+      <section className="rounded-xl border bg-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Pendências — acompanhamento da recepção</h2>
+            <p className="text-sm text-muted-foreground">
+              Solicitações com horário em <strong className="capitalize">{new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }).format(new Date(`${date}T12:00:00-03:00`))}</strong>. Solicitações sem horário reservado aparecem em qualquer data. Clique em um cartão para abrir a ficha na agenda.
+            </p>
+          </div>
+          <label className="text-sm flex flex-col">Data
+            <AgendaDatePicker value={date} onChange={setDate} />
+          </label>
+        </div>
+      </section>
       <AgendaKanban
-        items={data.kanban ?? []}
+        items={kanbanDayItems}
         professionalNames={professionalNames}
         specialtyNames={specialtyNames}
-        onOpen={openFromKanban}
+        onOpen={openKanbanRequest}
       />
       </>)}
 
