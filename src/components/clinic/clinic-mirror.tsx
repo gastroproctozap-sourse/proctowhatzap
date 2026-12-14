@@ -880,7 +880,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
 
   // Conversa aguardando recepção: troca a sessão WhatsApp ativa (cookie)
   // quando necessário e abre o chat direto no JID do paciente.
-  const openWaiting = useCallback((item: WaitingConversation) => {
+  const openWaiting = useCallback((item: { sessionId: string; jid: string }) => {
     if (activeSessionId !== item.sessionId) setActiveSessionId(item.sessionId);
     router.push(chatJidToPath(item.jid));
   }, [activeSessionId, setActiveSessionId, router]);
@@ -952,6 +952,36 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       return d === day;
     });
   }, [data.kanban, date]);
+  // Conversas aguardando atendimento humano entram como cartões na
+  // coluna "Aguardando atendimento" — não têm data de agenda, então
+  // aparecem em qualquer filtro de data (slot_starts_at = null).
+  const kanbanItems = useMemo<KanbanItem[]>(() => {
+    const conversations: KanbanItem[] = waiting.map(w => ({
+      id: `wa:${w.sessionId}:${w.jid}`,
+      stage: "WAITING_ATTENDANCE",
+      status: "WAITING",
+      patient_id: "",
+      patient_name: w.notify || w.name || `+${w.phone}`,
+      professional_id: null,
+      specialty_id: null,
+      slot_starts_at: null,
+      service: w.lastMessage?.content || "Conversa no WhatsApp",
+      modality: "PARTICULAR",
+      consultation_type: null,
+      conflict_note: null,
+      created_at: w.lastMessage?.timestamp ?? new Date().toISOString(),
+      campaign: null,
+      conversation: { sessionId: w.sessionId, jid: w.jid },
+    }));
+    return [...kanbanDayItems, ...conversations];
+  }, [kanbanDayItems, waiting]);
+  const openKanbanItem = useCallback((item: KanbanItem) => {
+    if (item.conversation) {
+      openWaiting(item.conversation);
+      return;
+    }
+    openKanbanRequest(item.id);
+  }, [openWaiting, openKanbanRequest]);
   // Vínculos só podem apontar para profissionais reais do XClinic —
   // registros DEMO (XCLINIC_DEMO/WA_AKG) nunca aparecem no seletor.
   const realProfessionals = useMemo(
@@ -1639,10 +1669,10 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
         )}
       </section>
       <AgendaKanban
-        items={kanbanDayItems}
+        items={kanbanItems}
         professionalNames={professionalNames}
         specialtyNames={specialtyNames}
-        onOpen={openKanbanRequest}
+        onOpen={openKanbanItem}
       />
       </>)}
 

@@ -27,6 +27,9 @@ export type KanbanItem = {
   conflict_note: string | null;
   created_at: string;
   campaign: { response: string | null } | null;
+  // Presente quando o cartão representa uma conversa do WhatsApp que
+  // pediu atendimento humano (não uma solicitação de agendamento).
+  conversation?: { sessionId: string; jid: string } | null;
 };
 
 const COLUMNS: Array<{ stage: KanbanStage; label: string; icon: typeof Clock; cls: string; dot: string }> = [
@@ -47,7 +50,7 @@ type Props = {
   items: KanbanItem[];
   professionalNames: Map<string, string>;
   specialtyNames: Map<string, string>;
-  onOpen: (id: string) => void;
+  onOpen: (item: KanbanItem) => void;
 };
 
 export function AgendaKanban({ items, professionalNames, specialtyNames, onOpen }: Props) {
@@ -101,7 +104,7 @@ export function AgendaKanban({ items, professionalNames, specialtyNames, onOpen 
                     <button
                       key={it.id}
                       type="button"
-                      onClick={() => onOpen(it.id)}
+                      onClick={() => onOpen(it)}
                       className="w-full rounded-lg border bg-card px-2.5 py-2 text-left text-xs space-y-1 hover:shadow-sm hover:border-primary/40 transition-all"
                     >
                       <p className="font-medium leading-tight truncate" title={it.patient_name ?? undefined}>
@@ -112,11 +115,14 @@ export function AgendaKanban({ items, professionalNames, specialtyNames, onOpen 
                       </p>
                       <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
                         <span className="tabular-nums font-medium">
-                          {it.slot_starts_at ? `${fmtDay(it.slot_starts_at)} ${fmtTime(it.slot_starts_at)}` : "Sem horário"}
+                          {it.slot_starts_at ? `${fmtDay(it.slot_starts_at)} ${fmtTime(it.slot_starts_at)}` : it.conversation ? "Agora" : "Sem horário"}
                         </span>
                         {professional && <span className="truncate">{professional}</span>}
                       </div>
                       <div className="flex items-center gap-1.5">
+                        {it.conversation && (
+                          <span className="rounded bg-violet-100 px-1 py-0.5 text-[9px] font-medium text-violet-800">WhatsApp</span>
+                        )}
                         {it.campaign?.response === "CONFIRMED" && (
                           <span className="rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-medium text-emerald-800">Confirmou</span>
                         )}
