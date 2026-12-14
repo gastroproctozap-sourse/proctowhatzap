@@ -32,6 +32,7 @@ type MirrorRequest = {
   slot_starts_at?: string | null;
   pending_on_slot?: number;
   convenio_name?: string | null;
+  campaign?: { status: string; response: string | null; responded_at: string | null; sent_at: string | null } | null;
   patient?: {
     full_name: string;
     phone: string | null;
@@ -268,6 +269,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
   const [requestProfessionalId, setRequestProfessionalId] = useState("");
   const [requestSpecialtyId, setRequestSpecialtyId] = useState("");
   const [requestDate, setRequestDate] = useState("");
+  const [requestConfirmation, setRequestConfirmation] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
@@ -324,6 +326,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       if (requestProfessionalId) params.set("professional_id", requestProfessionalId);
       if (requestSpecialtyId) params.set("specialty_id", requestSpecialtyId);
       if (requestDate) params.set("request_date", requestDate);
+      if (requestConfirmation) params.set("confirmation", requestConfirmation);
       const result = await api<MirrorData>(`/api/clinic/mirror?${params}`);
       setData({ ...EMPTY, ...result, catalog: result.catalog ?? EMPTY.catalog, agenda: result.agenda ?? EMPTY.agenda });
     } catch (e) {
@@ -331,7 +334,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
     } finally {
       setLoading(false);
     }
-  }, [status, date, requestQuery, requestProfessionalId, requestSpecialtyId, requestDate]);
+  }, [status, date, requestQuery, requestProfessionalId, requestSpecialtyId, requestDate, requestConfirmation]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -1277,9 +1280,16 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
             <option value="">Todas as situações</option>
             {Object.entries(requestStatusLabel).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
+          <select className={selectClass} value={requestConfirmation} onChange={e => setRequestConfirmation(e.target.value)} aria-label="Filtrar por confirmação do paciente">
+            <option value="">Confirmação: todas</option>
+            <option value="CONFIRMED">Confirmou presença</option>
+            <option value="CANNOT_ATTEND">Não poderá comparecer</option>
+            <option value="NO_REPLY">Enviada sem resposta</option>
+            <option value="NONE">Sem lembrete enviado</option>
+          </select>
           <Button type="submit" disabled={loading}><Search className="mr-2 h-4 w-4" />Buscar</Button>
-          {(requestQuery || requestProfessionalId || requestSpecialtyId || requestDate || status) && (
-            <Button type="button" variant="ghost" onClick={() => { setRequestQuery(""); setRequestProfessionalId(""); setRequestSpecialtyId(""); setRequestDate(""); setStatus(""); }}>
+          {(requestQuery || requestProfessionalId || requestSpecialtyId || requestDate || status || requestConfirmation) && (
+            <Button type="button" variant="ghost" onClick={() => { setRequestQuery(""); setRequestProfessionalId(""); setRequestSpecialtyId(""); setRequestDate(""); setStatus(""); setRequestConfirmation(""); }}>
               Limpar
             </Button>
           )}
@@ -1300,6 +1310,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
                   <th className="p-3">Modalidade</th>
                   <th className="p-3">Tipo</th>
                   <th className="p-3">Status</th>
+                  <th className="p-3">Confirmação</th>
                   <th className="p-3">Origem</th>
                   <th className="p-3">Criada em</th>
                   <th className="p-3">Detalhes</th>
@@ -1322,6 +1333,13 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
                       <td className="p-3">{modalityLabel(r)}</td>
                       <td className="p-3">{consultationTypeLabel(r.consultation_type)}</td>
                       <td className="p-3">{requestStatusLabel[r.status] ?? r.status}</td>
+                      <td className="p-3">{(() => {
+                        const c = r.campaign;
+                        if (!c) return <span className="text-muted-foreground">—</span>;
+                        if (c.response === "CONFIRMED") return <span className="text-emerald-700 font-medium">Confirmado</span>;
+                        if (c.response === "CANNOT_ATTEND") return <span className="text-red-700 font-medium">Não comparecerá</span>;
+                        return <span className="text-amber-700">Aguardando resposta</span>;
+                      })()}</td>
                       <td className="p-3">{sourceLabel[r.source] ?? r.source}</td>
                       <td className="p-3 whitespace-nowrap">{formatDate(r.created_at)}</td>
                       <td className="p-3">
@@ -1332,7 +1350,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
                     </tr>
                     {expandedRequest === r.id && (
                       <tr className="border-b bg-muted/40">
-                        <td colSpan={10} className="p-4 space-y-4">
+                        <td colSpan={11} className="p-4 space-y-4">
                           {detailLoading && <p role="status" className="text-sm">Carregando ficha do paciente…</p>}
                           {detailError && <p role="alert" className="text-sm text-red-600">{detailError}</p>}
                           {requestDetail && (() => {

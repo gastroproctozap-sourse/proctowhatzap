@@ -77,8 +77,14 @@ export async function GET(request: NextRequest) {
     const requestSpecialtyId = query.get("specialty_id")?.trim() || "";
     const requestDateParam = query.get("request_date")?.trim() || "";
     const requestDate = DATE_RE.test(requestDateParam) ? requestDateParam : null;
+    // Filtro de confirmação do paciente (resposta à campanha de lembrete).
+    const confirmationParam = query.get("confirmation")?.trim().toUpperCase();
+    const CONFIRMATION_FILTERS = new Set(["CONFIRMED", "CANNOT_ATTEND", "NO_REPLY", "NONE"]);
+    const confirmation = confirmationParam && CONFIRMATION_FILTERS.has(confirmationParam)
+      ? confirmationParam
+      : undefined;
 
-    const [patients, allRequests, sync, specialties, professionals, procedures, profSpecLinks, appointments] = await Promise.all([
+    const [patients, allRequests, sync, specialties, professionals, procedures, profSpecLinks, appointments, campaignRecipients] = await Promise.all([
       listPatients({ q, limit: 200 }),
       listRequests(undefined, 500).catch(() => []),
       getSyncStates().catch(() => []),
@@ -87,6 +93,17 @@ export async function GET(request: NextRequest) {
       listCatalog("PROCEDURE").catch(() => []),
       listCatalog("PROFESSIONAL_SPECIALTY").catch(() => []),
       listAppointments({ limit: 300 }).catch(() => []),
+      // Respostas das campanhas de lembrete — vinculadas à solicitação por
+      // appointment_key (`req:<id>` para pedidos WA, `XSQLA:*` para os
+      // agendamentos oficiais referenciados em attendance_context).
+      store<Array<{ appointment_key: string | null; status: string; response: string | null; responded_at: string | null; sent_at: string | null }>>(
+        `clinic_campaign_recipients?${scope({
+          select: "appointment_key,status,response,responded_at,sent_at",
+          order: "created_at.desc",
+          limit: "1000",
+        })}`,
+        { method: "GET" },
+      ).catch(() => [] as Array<{ appointment_key: string | null; status: string; response: string | null; responded_at: string | null; sent_at: string | null }>),
     ]);
     // Mapa de pendências não pode depender do filtro de status da listagem.
     const pendingRequests = allRequests.filter(r => ["PENDING", "PENDING_SYNC"].includes(r.status));
@@ -136,8 +153,34 @@ export async function GET(request: NextRequest) {
     const rqProtocol = /^[0-9a-f]{4,32}$/i.test(rq.replace(/[\s-]/g, ""))
       ? rq.replace(/[\s-]/g, "").toLowerCase()
       : null;
+    // Resposta da campanha de lembrete por solicitação: match direto por
+    // `req:<id>` (pedidos WA) ou pela chave do agendamento oficial gravada
+    // em attendance_context.waConfirmation (pedidos já espelhados).
+    const campaignByKey = new Map<string, { status: string; response: string | null; responded_at: string | null; sent_at: string | null }>();
+    for (const cr of campaignRecipients) {
+      if (cr.appointment_key && !campaignByKey.has(cr.appointment_key)) {
+        campaignByKey.set(cr.appointment_key, cr);
+      }
+    }
+    const campaignFor = (r: (typeof allRequests)[number]) => {
+      const ctx = (r.attendance_context ?? {}) as Record<string, unknown>;
+      const waConf = ctx.waConfirmation as Record<string, unknown> | undefined;
+      const officialKey = typeof waConf?.appointmentKey === "string" ? waConf.appointmentKey : null;
+      return campaignByKey.get(`req:${r.id}`)
+        ?? (officialKey ? campaignByKey.get(officialKey) : undefined)
+        ?? null;
+    };
+    const campaignBucket = (r: (typeof allRequests)[number]) => {
+      const c = campaignFor(r);
+      if (!c) return "NONE";
+      if (c.response === "CONFIRMED") return "CONFIRMED";
+      if (c.response === "CANNOT_ATTEND") return "CANNOT_ATTEND";
+      return "NO_REPLY";
+    };
+
     const requests = allRequests.filter(r => {
       if (status && r.status !== status) return false;
+      if (confirmation && campaignBucket(r) !== confirmation) return false;
       if (requestProfessionalId && r.professional_id !== requestProfessionalId) return false;
       if (requestSpecialtyId && r.specialty_id !== requestSpecialtyId) return false;
       if (requestDateSlotIds) {
@@ -240,11 +283,15 @@ export async function GET(request: NextRequest) {
     const enrichedRequests = requests.map(r => {
       const patient = requestPatientById.get(r.patient_id);
       const ctx = (r.attendance_context ?? {}) as Record<string, unknown>;
+      const campaign = campaignFor(r);
       return {
         ...r,
         slot_starts_at: r.slot_id ? slotStarts.get(r.slot_id) ?? null : null,
         pending_on_slot: r.slot_id ? pendingCountBySlot.get(r.slot_id) ?? 0 : 0,
         convenio_name: typeof ctx.convenioName === "string" && ctx.convenioName ? ctx.convenioName : null,
+        campaign: campaign
+          ? { status: campaign.status, response: campaign.response, responded_at: campaign.responded_at, sent_at: campaign.sent_at }
+          : null,
         patient: patient
           ? {
               full_name: patient.full_name,

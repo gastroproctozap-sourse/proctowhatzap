@@ -146,6 +146,8 @@ export function reminderText(input: ReminderInput): string {
     `📍 Local: ${CLINIC_ADDRESS}\n\n` +
     `Não se esqueça de levar seu documento com foto e exames anteriores, se tiver.\n\n` +
     `Pedimos que chegue com ${CLINIC_ARRIVAL_MINUTES} minutos de antecedência.\n\n` +
+    `Para confirmar sua presença, responda *CONFIRMAR*.\n` +
+    `Se não puder comparecer, responda *NÃO CONFIRMAR* e nossa recepção entrará em contato.\n\n` +
     `Estamos aguardando você!`
   );
 }

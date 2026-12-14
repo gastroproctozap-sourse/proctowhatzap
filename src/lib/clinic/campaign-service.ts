@@ -170,7 +170,7 @@ export type CampaignDeps = {
 // ---------- Classificação de resposta (puro) ----------
 
 const RE_CONFIRM = /\b(confirmo|confirmar|confirmado|presente|presenca|vou comparecer|pode contar|estarei la|confirmo minha presença|ok|certo|fechado|combinado|👍|👌)\b/i;
-const RE_CANNOT = /\b(n[aã]o poderei|nao poderei|n[aã]o vou poder|n[aã]o vou comparecer|n[aã]o poderei comparecer|faltar|desmarcar|cancelar|n[aã]o consigo ir|imprevisto|n[aã]o irei)\b/i;
+const RE_CANNOT = /\b(n[aã]o poderei|nao poderei|n[aã]o vou poder|n[aã]o vou comparecer|n[aã]o poderei comparecer|n[aã]o\s+(vou\s+)?confirm|nao\s+(vou\s+)?confirm|n[aã]o confirmarei|faltar|desmarcar|cancelar|n[aã]o consigo ir|imprevisto|n[aã]o irei)\b/i;
 const RE_RESCHEDULE = /\b(mudar|trocar|remarcar|reagendar|outro hor[áa]rio|outro dia|adiar|antecipar|preciso mudar|quero remarcar|alterar)\b/i;
 const RE_HUMAN = /\b(atendente|humano|pessoa|recepcao|recep[cç][aã]o|falar com alguem|atendimento humano|operador)\b/i;
 const RE_OPTOUT = /\b(parar|stop|descadastrar|remover|cancelar inscri[cç][aã]o|n[aã]o quero receber|pare de enviar|sair da lista|opt.?out)\b/i;
@@ -180,6 +180,9 @@ export type CampaignReplyKind = "CONFIRM" | "CANNOT_ATTEND" | "RESCHEDULE" | "HU
 export function classifyCampaignReply(text: string): CampaignReplyKind {
   const t = text.trim();
   if (!t || t.length > 400) return null;
+  // Respostas numéricas do CTA "1 = confirmar, 2 = não confirmar".
+  if (/^[1１]$/.test(t) || /^confirmar[.!]?$/i.test(t)) return "CONFIRM";
+  if (/^[2２]$/.test(t) || /^n[aã]o\s+confirmar[.!]?$/i.test(t)) return "CANNOT_ATTEND";
   // Opt-out primeiro — máxima prioridade de privacidade.
   if (RE_OPTOUT.test(t)) return "OPTOUT";
   if (RE_RESCHEDULE.test(t)) return "RESCHEDULE";
