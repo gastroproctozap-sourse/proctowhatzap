@@ -10,7 +10,7 @@ import { getFlowStateStore, type FlowStateStore } from "../clinic/flow-state-sto
 import { defaultConsultationDeps, identificationAvailability } from "../clinic/consultation-agenda";
 import type { ClinicAttendOps } from "../clinic/menu-router";
 import { listExamCatalog, matchExamProcedure, defaultExamAgendaOps, type ExamAgendaOps } from "../clinic/exam-agenda";
-import { detectSocialIntent, GREETING_REPLY, FAREWELL_REPLY, isSideQuestion, isInformationalIntent, isCompoundQuestionWithScheduling, isCompoundKnowledgeQuestion, isScheduleChangeRequest, SCHEDULE_OFFER_SUFFIX, NEXT_NEED_REPLY, SCHEDULE_CHANGE_REPLY, CONTINUE_OFFER, expandAbbreviations, SIDE_QUESTION_NO_SOURCE, SIDE_QUESTION_FLOW_REMINDER, isHumanHandoffOffer, isHumanHandoffAccept, isHumanHandoffDecline, HUMAN_ACCEPT_REPLY, HUMAN_DECLINE_REPLY, SCHEDULE_OFFER_TAG, isScheduleOfferAccept, isScheduleOfferDecline, SCHEDULE_OFFER_DECLINE_REPLY } from "../clinic/conversation-style";
+import { detectSocialIntent, GREETING_REPLY, FAREWELL_REPLY, isSideQuestion, isInformationalIntent, isCompoundQuestionWithScheduling, isCompoundKnowledgeQuestion, isScheduleChangeRequest, SCHEDULE_OFFER_SUFFIX, NEXT_NEED_REPLY, SCHEDULE_CHANGE_REPLY, CONTINUE_OFFER, expandAbbreviations, SIDE_QUESTION_NO_SOURCE, SIDE_QUESTION_FLOW_REMINDER, isHumanHandoffOffer, isHumanHandoffAccept, isHumanHandoffDecline, HUMAN_ACCEPT_REPLY, HUMAN_DECLINE_REPLY, SCHEDULE_OFFER_TAG, isScheduleOfferAccept, isScheduleOfferDecline, SCHEDULE_OFFER_DECLINE_REPLY, isMenuBackCommand, isExitCommand, exitConfirmVerdict, EXIT_CONFIRM_TAG, EXIT_CONFIRM_REPLY, EXIT_DECLINE_REPLY, MAIN_MENU_REPLY, withMenuHint } from "../clinic/conversation-style";
 import { extractConsultationHints } from "../clinic/consultation-flow";
 import { analyzePatientMessage, analysisToConsultationSeed } from "../clinic/intent-engine";
 import { buildConversationMemory, memoryContextLine } from "../clinic/conversation-memory";
@@ -418,6 +418,32 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     : [entityCtx, memCtx ? `contexto do atendimento: ${memCtx}` : null]
       .filter(Boolean).join(" ") || null;
 
+  // Navegação de menu e encerramento — interceptados antes de qualquer
+  // fluxo para valer em todos os estágios:
+  // 1) Confirmação de saída pendente ("...1-Sim 2-Não"): a resposta
+  //    decide; o estado do fluxo é preservado na recusa.
+  // 2) "menu"/"voltar" → menu principal; "sair" → confirmação.
+  //    "5" só vale como sair fora de fluxo ativo — dentro dos fluxos é
+  //    opção numerada real (ex.: 5º horário).
+  if (lastAssistant?.content?.includes(EXIT_CONFIRM_TAG)) {
+    const verdict = exitConfirmVerdict(message);
+    if (verdict) {
+      const replyText = verdict === "accept" ? FAREWELL_REPLY : EXIT_DECLINE_REPLY;
+      if (verdict === "accept") await clearFlowState();
+      await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), replyText, []);
+      return { conversationId, message: { role: "assistant" as const, content: replyText }, sources: [], identification: null, userDisplay: message };
+    }
+  }
+  if (isMenuBackCommand(message)) {
+    await clearFlowState();
+    await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), MAIN_MENU_REPLY, []);
+    return { conversationId, message: { role: "assistant" as const, content: MAIN_MENU_REPLY }, sources: [], identification: null, userDisplay: message };
+  }
+  if (isExitCommand(message) || (!currentFlowState?.activeFlow && /^\s*5\s*[!.]*$/.test(message))) {
+    await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), EXIT_CONFIRM_REPLY, []);
+    return { conversationId, message: { role: "assistant" as const, content: EXIT_CONFIRM_REPLY }, sources: [], identification: null, userDisplay: message };
+  }
+
   if (lastAssistant?.content?.includes(CONTINUE_OFFER)) {
     const text = message.trim();
     const previousOffer = saved.messages.find(m => m.request_id === requestId && m.role === "assistant");
@@ -484,7 +510,7 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
       // Confirmação contextual antes da pergunta do fluxo — o paciente já
       // disse especialidade/data/período, não precisa repeti-los.
       const ctxLabel = scheduleContextLabel(seedData);
-      const finalResponse = (ctxLabel ? `Claro! Vou verificar os horários ${ctxLabel}.\n\n` : "") + response;
+      const finalResponse = withMenuHint((ctxLabel ? `Claro! Vou verificar os horários ${ctxLabel}.\n\n` : "") + response);
       await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), finalResponse, []);
       return { conversationId, message: { role: "assistant" as const, content: finalResponse }, sources: [], identification: null, userDisplay: message };
     }
@@ -721,8 +747,9 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
         await flowStates.set(flowKey, null);
       }
       
-      await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), continuationResult.response, []);
-      return { conversationId, message: { role: "assistant" as const, content: continuationResult.response }, sources: [], identification: null, userDisplay: message, ...(continuationResult.humanHandoff ? { humanHandoff: true as const } : {}) };
+      const hintedResponse = withMenuHint(continuationResult.response);
+      await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), hintedResponse, []);
+      return { conversationId, message: { role: "assistant" as const, content: hintedResponse }, sources: [], identification: null, userDisplay: message, ...(continuationResult.humanHandoff ? { humanHandoff: true as const } : {}) };
     }
   }
   
@@ -882,8 +909,9 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     }
     
     // Save menu response to conversation history
-    await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), response, []);
-    return { conversationId, message: { role: "assistant" as const, content: response }, sources: [], identification: null, userDisplay: message, ...(humanHandoff ? { humanHandoff: true as const } : {}) };
+    const hintedResponse = withMenuHint(response);
+    await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), hintedResponse, []);
+    return { conversationId, message: { role: "assistant" as const, content: hintedResponse }, sources: [], identification: null, userDisplay: message, ...(humanHandoff ? { humanHandoff: true as const } : {}) };
   }
   
   const identity = restoreIdentity(saved.messages, binding);

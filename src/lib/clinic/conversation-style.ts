@@ -254,3 +254,56 @@ export const HUMAN_ACCEPT_REPLY =
   "Perfeito! Vou te encaminhar para um atendente da recepção. Em instantes, nossa equipe continua o atendimento por aqui. Obrigado pela espera!";
 export const HUMAN_DECLINE_REPLY =
   "Sem problema! Seguimos por aqui — se mudar de ideia, é só me dizer que eu te encaminho à recepção.";
+
+// ---------- Navegação de menu e encerramento ----------
+// Menu principal canônico — exibido quando o paciente pede "menu"/"voltar"
+// de dentro de um fluxo. A opção 5 encerra o atendimento. O welcomeMessage
+// do BotConfig (primeiro contato) deve espelhar estas opções.
+export const MAIN_MENU_REPLY =
+  "Menu principal:\n\n" +
+  "1️⃣ Exames — agendamento, preparo e dúvidas\n" +
+  "2️⃣ Consultas — novas consultas e retornos\n" +
+  "3️⃣ Procedimentos — cirurgias e procedimentos\n" +
+  "4️⃣ Outros assuntos — financeiro, localização, horários e atendente\n" +
+  "5️⃣ Sair — encerrar o atendimento\n\n" +
+  "Digite o número da opção desejada, *menu* para voltar ou *sair* para encerrar.";
+
+// Dica anexada a toda resposta com opções numeradas (especialidades,
+// exames, horários etc.) — cobre menus presentes e futuros sem editar
+// cada template. "menu"/"sair" são comandos, não dígitos: nunca colidem
+// com a numeração das listas.
+export const MENU_HINT_SUFFIX =
+  "\n\n_(Digite *menu* para voltar ao início ou *sair* para encerrar.)_";
+export function withMenuHint(text: string): string {
+  return text.includes("️⃣") && !text.includes("para voltar ao início") ? text + MENU_HINT_SUFFIX : text;
+}
+
+// Comandos de navegação: "menu"/"voltar"/"início" retornam ao menu
+// principal de qualquer estágio; "sair"/"encerrar" pedem confirmação.
+// Restringe à mensagem inteira para não capturar respostas de fluxo
+// ("quero ver o menu de exames" não é comando).
+export function isMenuBackCommand(message: string): boolean {
+  return /^(menu|menu principal|menu inicial|voltar|voltar ao menu|inicio|in[ií]cio|op[cç][oõ]es|principal)[\s!.,?]*$/i.test(message.trim());
+}
+
+export function isExitCommand(message: string): boolean {
+  return /^(?:(?:quero|vou|pode|me deixa|por favor)[\s,]+)?(sair|sa[ií]r|encerrar?|finalizar?|terminar?|exit)[\s!.,?]*$/i.test(message.trim());
+}
+
+// Pergunta de confirmação de encerramento — o marcador estável permite
+// reconhecer a resposta "1-sim / 2-não" sem estado extra (mesmo padrão
+// das ofertas de handoff/agenda).
+export const EXIT_CONFIRM_TAG = "deseja encerrar a conversa";
+export const EXIT_CONFIRM_REPLY =
+  "Certo! Antes de encerrar, só confirmando:\n\n" +
+  "Deseja encerrar a conversa com a assistente virtual?\n\n" +
+  "1️⃣ Sim, encerrar\n2️⃣ Não, continuar no atendimento";
+export const EXIT_DECLINE_REPLY =
+  "Tudo bem! Seguimos com seu atendimento — pode continuar de onde paramos.";
+
+export function exitConfirmVerdict(message: string): "accept" | "decline" | null {
+  const t = message.trim();
+  if (/^(1|um|1️⃣|s\+?|sim|isso|pode|quero|encerrar|finalizar|sim encerrar)[\s!.,?]*$/i.test(t)) return "accept";
+  if (/^(2|dois|2️⃣|n[aã]o|nao|continuar|continua|seguir|deixa)[\s!.,?]*$/i.test(t)) return "decline";
+  return null;
+}
