@@ -427,7 +427,7 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
   // 2) "menu"/"voltar" → menu principal; "sair" → confirmação.
   //    "5" só vale como sair fora de fluxo ativo — dentro dos fluxos é
   //    opção numerada real (ex.: 5º horário).
-  if (lastAssistant?.content?.includes(EXIT_CONFIRM_TAG)) {
+  if (lastAssistant?.content?.toLowerCase().includes(EXIT_CONFIRM_TAG)) {
     const verdict = exitConfirmVerdict(message);
     if (verdict) {
       const replyText = verdict === "accept" ? FAREWELL_REPLY : EXIT_DECLINE_REPLY;

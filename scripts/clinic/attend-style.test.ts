@@ -10,6 +10,9 @@ import {
   SIDE_QUESTION_FLOW_REMINDER,
   NEXT_NEED_REPLY,
   HUMAN_ACCEPT_REPLY,
+  EXIT_CONFIRM_REPLY,
+  EXIT_DECLINE_REPLY,
+  MAIN_MENU_REPLY,
 } from "../../src/lib/clinic/conversation-style";
 import type { KnowledgeSource } from "../../src/lib/knowledge/rag";
 
@@ -907,4 +910,62 @@ test("conversa ativa há menos de 3h não marca firstContact", async () => {
   });
   const r = await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "Bom dia" }, deps);
   assert.equal("firstContact" in r, false);
+});
+
+// ---------- Encerramento e menu (regressão: confirmação "1" era comida pelo fluxo) ----------
+
+test("sair em fluxo ativo pede confirmação e '1' encerra de verdade", async () => {
+  const { deps } = fakeDeps();
+  const cid = "conv-exit-accept";
+  await flowStates.set(flowKey(cid), consultationsState({ step: 5 }));
+
+  const r1 = await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "sair" }, deps);
+  assert.equal(r1.message.content, EXIT_CONFIRM_REPLY);
+  // O fluxo é preservado enquanto a confirmação está pendente
+  assert.equal((await flowStates.get(flowKey(cid)))?.activeFlow, "consultations");
+
+  const r2 = await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "1" }, deps);
+  assert.equal(r2.message.content, FAREWELL_REPLY);
+  assert.equal(await flowStates.get(flowKey(cid)), null);
+});
+
+test("confirmação de saída: '2' recusa e preserva o fluxo", async () => {
+  const { deps } = fakeDeps();
+  const cid = "conv-exit-decline";
+  await flowStates.set(flowKey(cid), consultationsState({ step: 5 }));
+
+  await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "sair" }, deps);
+  const r = await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "2" }, deps);
+  assert.equal(r.message.content, EXIT_DECLINE_REPLY);
+  assert.equal((await flowStates.get(flowKey(cid)))?.activeFlow, "consultations");
+});
+
+test("confirmação de saída aceita formas compostas ('quero encerrar', 'pode sair')", async () => {
+  const { deps } = fakeDeps();
+  for (const [i, msg] of ["quero encerrar", "pode sair", "sim, encerrar"].entries()) {
+    const cid = `conv-exit-compound-${i}`;
+    await flowStates.set(flowKey(cid), consultationsState({ step: 5 }));
+    await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "sair" }, deps);
+    const r = await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: msg }, deps);
+    assert.equal(r.message.content, FAREWELL_REPLY, `"${msg}" deveria encerrar`);
+    assert.equal(await flowStates.get(flowKey(cid)), null);
+  }
+});
+
+test("'não quero sair' na confirmação é recusa, não aceite", async () => {
+  const { deps } = fakeDeps();
+  const cid = "conv-exit-no";
+  await flowStates.set(flowKey(cid), consultationsState({ step: 5 }));
+  await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "sair" }, deps);
+  const r = await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "não quero sair" }, deps);
+  assert.equal(r.message.content, EXIT_DECLINE_REPLY);
+});
+
+test("menu/voltar em fluxo ativo exibe menu principal e limpa fluxo", async () => {
+  const { deps } = fakeDeps();
+  const cid = "conv-menu-back";
+  await flowStates.set(flowKey(cid), consultationsState({ step: 5 }));
+  const r = await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "menu" }, deps);
+  assert.equal(r.message.content, MAIN_MENU_REPLY);
+  assert.equal(await flowStates.get(flowKey(cid)), null);
 });

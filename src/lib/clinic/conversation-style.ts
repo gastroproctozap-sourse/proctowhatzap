@@ -303,7 +303,12 @@ export const EXIT_DECLINE_REPLY =
 
 export function exitConfirmVerdict(message: string): "accept" | "decline" | null {
   const t = message.trim();
-  if (/^(1|um|1️⃣|s\+?|sim|isso|pode|quero|encerrar|finalizar|sim encerrar)[\s!.,?]*$/i.test(t)) return "accept";
-  if (/^(2|dois|2️⃣|n[aã]o|nao|continuar|continua|seguir|deixa)[\s!.,?]*$/i.test(t)) return "decline";
+  // Declínio primeiro: "não quero sair", "continuar", "deixa" nunca são aceite.
+  if (/^(2|dois|2️⃣|n[aã]o|nao|continuar|continua|seguir|deixa|n[aã]o quero|n[aã]o precisa|agora n[aã]o)[\s!.,?]*$/i.test(t)) return "decline";
+  if (/^(1|um|1️⃣|s\+?|sim|isso|pode|quero|encerrar|finalizar|sim encerrar|confirmo|confirmar|sair|quero sair|pode sair|quero encerrar|pode encerrar|pode finalizar|finalizar)[\s!.,?]*$/i.test(t)) return "accept";
+  if (/\b(continuar|continua|seguir|deixa|espera)\b/i.test(t)) return "decline";
+  if (/\bn[aã]o\b/i.test(t)) return "decline";
+  // Composto: "sim, encerrar", "quero sair da conversa", "pode finalizar sim"
+  if (/\b(sim|quero|pode|confirmo|sair|encerrar|finalizar)\b/i.test(t) && !/\bn[aã]o\b/i.test(t)) return "accept";
   return null;
 }
