@@ -791,7 +791,25 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
   // interpretação semântica cobre variantes que os detectores literais não
   // alcançam. Ambos reutilizam o caminho homologado de aceite (humanHandoff)
   // — o coordenador pausa a automação e registra o encaminhamento.
-  if (!currentFlowState?.activeFlow && (analysis.kind === "handoff" || semanticHigh?.primaryIntent === "handoff")) {
+  // O handoff semântico exige ausência de sinal de serviço/agenda na
+  // mensagem atual: com o contexto saturado de "recepção/atendente" (pós
+  // handoff ou atendimento humano), o LLM pode classificar como "handoff"
+  // uma resposta de agenda ("Gastro", "Consulta") — o que reencaminhava o
+  // paciente à recepção em loop. Sinais determinísticos fortes (kind
+  // schedule/handoff, especialidade, exame, intenção de agenda) prevalecem.
+  const deterministicCareSignal =
+    analysis.kind === "schedule" ||
+    analysis.kind === "handoff" ||
+    analysis.service !== null ||
+    !!analysis.specialty ||
+    !!analysis.examType ||
+    !!analysis.procedureType ||
+    !!analysis.modality ||
+    !!analysis.consultationType ||
+    !!detectSchedulingIntent(message) ||
+    !!detectMenuOption(message);
+  const semanticHandoff = semanticHigh?.primaryIntent === "handoff" && !deterministicCareSignal;
+  if (!currentFlowState?.activeFlow && (analysis.kind === "handoff" || semanticHandoff)) {
     const previousHandoffReq = saved.messages.find(m => m.request_id === requestId && m.role === "assistant");
     if (previousHandoffReq) {
       return { conversationId, message: { role: "assistant" as const, content: previousHandoffReq.content }, sources: previousHandoffReq.sources, identification: null, userDisplay: message };

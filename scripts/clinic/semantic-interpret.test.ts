@@ -422,3 +422,30 @@ test("fluxo ativo: pergunta composta vai ao LLM com todas as fontes, não a item
   const fs = await flowStates.get(flowKey(cid));
   assert.equal(fs?.activeFlow, "consultations", "fluxo de agendamento deve ser preservado");
 });
+
+test("semântico: handoff do LLM não sequestra resposta de especialidade ('Gastro')", async () => {
+  // Incidente real em produção: após atendimento humano, "Gastro" e
+  // "Consulta" do paciente eram classificados como handoff pelo LLM
+  // (contexto cheio de "recepção/atendente") e o bot reencaminhava à
+  // recepção em loop. Sinal determinístico de cuidado prevalece.
+  const { deps } = fakeDeps(async () => ({
+    primaryIntent: "handoff", service: null, infoTopic: null,
+    entity: null, referenceEntity: null, needsClarification: false, confidence: "high",
+  }));
+  const r = await attend({ ownerId: OWNER, conversationId: "sem-handoff-gastro", requestId: nextRequest(), message: "Gastro" }, deps);
+  assert.notEqual(r.message.content, HUMAN_ACCEPT_REPLY);
+  assert.equal((r as { humanHandoff?: boolean }).humanHandoff, undefined);
+});
+
+test("semântico: handoff do LLM não sequestra 'Consulta' — abre fluxo de consultas", async () => {
+  const { deps } = fakeDeps(async () => ({
+    primaryIntent: "handoff", service: null, infoTopic: null,
+    entity: null, referenceEntity: null, needsClarification: false, confidence: "high",
+  }));
+  const cid = "sem-handoff-consulta";
+  const r = await attend({ ownerId: OWNER, conversationId: cid, requestId: nextRequest(), message: "Consulta" }, deps);
+  assert.notEqual(r.message.content, HUMAN_ACCEPT_REPLY);
+  assert.equal((r as { humanHandoff?: boolean }).humanHandoff, undefined);
+  const fs = await flowStates.get(flowKey(cid));
+  assert.equal(fs?.activeFlow, "consultations");
+});
