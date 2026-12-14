@@ -1,11 +1,12 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle } from "lucide-react";
 import { AgendaCalendar, type CalMonthDay, type CalSlot, type CalView } from "./agenda-calendar";
 import { AgendaDatePicker } from "./agenda-date-picker";
+import { AgendaKanban, type KanbanItem } from "./agenda-kanban";
 
 type MirrorPatient = {
   id: string;
@@ -180,6 +181,7 @@ type MirrorData = {
   sync: SyncState[];
   catalog: { specialties: CatalogItem[]; professionals: CatalogItem[]; procedures?: CatalogItem[] };
   kpis?: MirrorKpis;
+  kanban?: KanbanItem[];
   agenda: {
     date: string | null;
     view?: CalView;
@@ -196,6 +198,7 @@ const EMPTY: MirrorData = {
   patients: [], requests: [], sync: [],
   catalog: { specialties: [], professionals: [] },
   kpis: { date: null, total: 0, confirmed: 0, pending: 0, cancelled: 0, review: 0 },
+  kanban: [],
   agenda: { date: null, slots: [], appointments: [] },
 };
 
@@ -296,6 +299,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
+  const requestsSectionRef = useRef<HTMLElement | null>(null);
   const [requestDetail, setRequestDetail] = useState<RequestDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
@@ -828,6 +832,13 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
     void loadDetail(id);
   }, [expandedRequest, loadDetail]);
 
+  // Cartão do kanban abre a mesma ficha da tabela — o scroll leva a
+  // recepção até a seção de solicitações onde as ações são registradas.
+  const openFromKanban = useCallback((id: string) => {
+    toggleRequest(id);
+    requestsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [toggleRequest]);
+
   const submitAction = useCallback(async () => {
     if (!expandedRequest) return;
     if (actionValue === "CANCELLED" && !window.confirm("Cancelar esta solicitação? A ação fica registrada no histórico. Solicitações já confirmadas não podem ser canceladas por aqui.")) return;
@@ -1303,7 +1314,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       </>)}
 
       {view === "agenda" && (<>
-      <section className="rounded-xl border bg-card p-5 space-y-4">
+      <section ref={requestsSectionRef} className="rounded-xl border bg-card p-5 space-y-4 scroll-mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><CalendarClock /> Solicitações de agendamento</h2>
           <p className="text-sm text-muted-foreground">
@@ -1497,6 +1508,13 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
           </div>
         )}
       </section>
+
+      <AgendaKanban
+        items={data.kanban ?? []}
+        professionalNames={professionalNames}
+        specialtyNames={specialtyNames}
+        onOpen={openFromKanban}
+      />
       </>)}
 
       {view === "settings" && (<>

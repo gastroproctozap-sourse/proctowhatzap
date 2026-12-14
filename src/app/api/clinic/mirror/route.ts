@@ -318,13 +318,9 @@ export async function GET(request: NextRequest) {
 
     // Enriquece solicitações com o horário do slot e a ficha do paciente
     // (somente roles autorizados chegam aqui — dados pessoais protegidos).
-    // slotStarts cobre também pendentes/canceladas para os KPIs e o mês.
-    const requestSlotIds = [...new Set(requests.map(r => r.slot_id).filter((x): x is string => !!x))];
-    const kpiRequestIds = [...new Set(
-      [...pendingRequests, ...allRequests.filter(r => r.status === "CANCELLED")]
-        .map(r => r.slot_id).filter((x): x is string => !!x),
-    )];
-    const allSlotStartIds = [...new Set([...requestSlotIds, ...kpiRequestIds])];
+    // slotStarts cobre TODAS as solicitações — fila filtrada, KPIs, mês
+    // e kanban precisam do horário de qualquer status.
+    const allSlotStartIds = [...new Set(allRequests.map(r => r.slot_id).filter((x): x is string => !!x))];
     let slotStarts = new Map<string, string>();
     if (allSlotStartIds.length) {
       const rows = await fetchByIds<{ id: string; starts_at: string }>(
@@ -437,8 +433,69 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // ---------- Kanban da recepção ----------
+    // Colunas derivadas SOMENTE de dados reais: status da solicitação +
+    // último evento administrativo (clinic_attendance_results com
+    // session_id='clinic-dashboard'). Nenhuma movimentação visual altera
+    // status — os cards apenas abrem a ficha/ações já existentes.
+    const latestReceptionAction = new Map<string, string>();
+    const kanbanIds = allRequests.map(r => r.id);
+    for (let i = 0; i < kanbanIds.length; i += ID_CHUNK) {
+      const chunk = kanbanIds.slice(i, i + ID_CHUNK);
+      const rows = await store<Array<{ request_id: string; result: string; payload: Record<string, unknown> | null }>>(
+        `clinic_attendance_results?${scope({
+          request_id: `in.(${chunk.join(",")})`,
+          session_id: "eq.clinic-dashboard",
+          select: "request_id,result,payload",
+          order: "created_at.desc",
+          limit: "5000",
+        })}`,
+        { method: "GET" },
+      ).catch(() => [] as Array<{ request_id: string; result: string; payload: Record<string, unknown> | null }>);
+      for (const row of rows) {
+        if (latestReceptionAction.has(row.request_id)) continue;
+        const action = typeof row.payload?.action === "string"
+          ? row.payload.action.toUpperCase()
+          : row.result.replace(/^RECEPTION_/, "").toUpperCase();
+        latestReceptionAction.set(row.request_id, action);
+      }
+    }
+    const KANBAN_PROCESSING = new Set(["RECEIVED", "IDENTIFICATION_PENDING", "DATA_VERIFIED", "SCHEDULE_ADJUSTMENT"]);
+    const kanbanStageOf = (r: (typeof allRequests)[number]) => {
+      if (r.status === "CANCELLED" || r.status === "REJECTED") return "CANCELLED";
+      if (r.status === "PENDING" || r.status === "PENDING_SYNC") return "PENDING";
+      const action = latestReceptionAction.get(r.id);
+      if (action === "CLOSED") return "DONE";
+      if (action === "HUMAN_HANDOFF") return "IN_ATTENDANCE";
+      if (action && KANBAN_PROCESSING.has(action)) return "WAITING_ATTENDANCE";
+      return "CONFIRMED";
+    };
+    const kanban = allRequests.map(r => {
+      const ctx = (r.attendance_context ?? {}) as Record<string, unknown>;
+      const campaign = campaignFor(r);
+      const service = (typeof ctx.examName === "string" && ctx.examName)
+        || (typeof ctx.procedureName === "string" && ctx.procedureName)
+        || null;
+      return {
+        id: r.id,
+        stage: kanbanStageOf(r),
+        status: r.status,
+        patient_id: r.patient_id,
+        patient_name: requestPatientById.get(r.patient_id)?.full_name ?? null,
+        professional_id: r.professional_id,
+        specialty_id: r.specialty_id,
+        slot_starts_at: r.slot_id ? slotStarts.get(r.slot_id) ?? null : null,
+        service,
+        modality: r.modality,
+        consultation_type: r.consultation_type,
+        conflict_note: r.conflict_note,
+        created_at: (r as { created_at?: string }).created_at ?? "",
+        campaign: campaign ? { response: campaign.response } : null,
+      };
+    });
+
     return NextResponse.json(
-      { patients, requests: enrichedRequests, sync, catalog: { specialties, professionals, procedures }, kpis, agenda: { date, view: agendaView, from: rangeWindow?.from ?? (date ? dayWindow(date).from : null), to: rangeWindow?.to ?? (date ? dayWindow(date).to : null), slots, rangeSlots: rangeAgendaSlots, appointments, month: monthDays } },
+      { patients, requests: enrichedRequests, sync, catalog: { specialties, professionals, procedures }, kpis, kanban, agenda: { date, view: agendaView, from: rangeWindow?.from ?? (date ? dayWindow(date).from : null), to: rangeWindow?.to ?? (date ? dayWindow(date).to : null), slots, rangeSlots: rangeAgendaSlots, appointments, month: monthDays } },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
