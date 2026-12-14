@@ -42,9 +42,21 @@ function clinicLogo(): Promise<Buffer | null> {
   clinicLogoCache ??= (async () => {
     // PNG quadrado (640x640) tem melhor enquadramento no WhatsApp mobile;
     // o JPG banner permanece como fallback.
-    const png = await readFile(path.join(process.cwd(), "imagem", "logo_procto.png")).catch(() => null);
-    if (png) return png;
-    return readFile(path.join(process.cwd(), "imagem", "logo_procto.jpg")).catch(() => null);
+    const candidates = [
+      path.join(process.cwd(), "imagem", "logo_procto.png"),
+      path.join(process.cwd(), "public", "logo_procto.png"),
+      path.join(process.cwd(), "imagem", "logo_procto.jpg"),
+      path.join(process.cwd(), "public", "logo_procto.jpg"),
+    ];
+    for (const file of candidates) {
+      const data = await readFile(file).catch(() => null);
+      if (data) {
+        logger.info("WhatsAppResponse", "Clinic logo loaded", { file });
+        return data;
+      }
+    }
+    logger.warn("WhatsAppResponse", "Clinic logo not found", { cwd: process.cwd(), candidates });
+    return null;
   })();
   return clinicLogoCache;
 }
