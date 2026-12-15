@@ -8,8 +8,8 @@ export type Sender = (payload: unknown) => Promise<unknown>;
 export type ResponseDependencies = {
   journal: ResponseJournal; enabled: () => boolean | Promise<boolean>; settings: () => Promise<ChannelSettings>;
   command: (send: Sender) => Promise<void>; commandPrefix: string;
-  autoReply: (send: Sender) => Promise<boolean>; welcome: () => Promise<string | null>;
-  generate: (input: { ownerId: string; conversationId: string; requestId: string; message: string; trustedPhone?: string; sessionId?: string }) => Promise<string | { text: string; humanHandoff?: boolean; media?: { image: Buffer } }>;
+  autoReply: (send: Sender) => Promise<boolean>; welcome: () => Promise<string | { text: string; interactive?: unknown } | null>;
+  generate: (input: { ownerId: string; conversationId: string; requestId: string; message: string; trustedPhone?: string; sessionId?: string }) => Promise<string | { text: string; humanHandoff?: boolean; media?: { image: Buffer }; interactive?: unknown }>;
   persistResponse: (payload: unknown, outgoingId: string) => Promise<void>;
   send: (payload: unknown, outgoingId: string) => Promise<SendResult>;
   result: (outgoingId: string, outcome: SendResult["kind"]) => Promise<void>;
@@ -289,7 +289,13 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
         logger.info("Coordinator", "Welcome result", { welcome: welcome ? "PRESENT" : "NULL" });
         if(welcome){
           logger.info("Coordinator", "Sending welcome message");
-          receipt.decision="welcome";await send({text:welcome});
+          receipt.decision="welcome";
+          const welcomeText=typeof welcome==="string"?welcome:welcome.text;
+          const welcomeInteractive=typeof welcome==="object"?welcome.interactive:undefined;
+          await send({text:welcomeText});
+          // Menu interativo da primeira conversa: segunda mensagem com os
+          // botões rápidos. Cada send passa pelo journal/antispam/human-check.
+          if(welcomeInteractive) await send(welcomeInteractive);
         }
         else {
           const enabled = await d.enabled();
@@ -307,6 +313,10 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
             // transporte faz fallback para o texto puro.
             const media = typeof generated !== "string" ? generated.media : undefined;
             await send(media ? { image: media.image, caption: receipt.response } : { text: receipt.response });
+            // Menu interativo (comando MENU / "Ver opções"): enviado como
+            // mensagem separada após a resposta textual.
+            const interactive = typeof generated !== "string" ? generated.interactive : undefined;
+            if (interactive) await send(interactive);
             // "Sim" à oferta de atendente: a confirmação já foi entregue;
             // agora pausa a automação e registra o encaminhamento uma única
             // vez (replays da mesma mensagem saem como duplicate antes daqui).

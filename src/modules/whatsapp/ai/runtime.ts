@@ -21,6 +21,7 @@ import {
   emitHumanReferralUpdate,
 } from "@/lib/attendance-socket";
 import type { ReplyConfig } from "./reply-policy";
+import { interactiveMenuPayload } from "@/lib/clinic/interactive-menu";
 import {
   assertOperationalMode,
   controlledWhatsAppTestContactJid,
@@ -289,19 +290,36 @@ export async function handlePersistedResponse(
       const proxy=new Proxy(sock,{get(target,property){if(property==="sendMessage")return async(jid:string,payload:unknown)=>{if(jid!==msg.key.remoteJid && jid!==stored.remoteJid)throw new Error("CROSS_CHAT_SEND_REJECTED");return send(payload);};const value=Reflect.get(target,property);return typeof value==="function"?value.bind(target):value;}});
       return handleAutoReply(proxy,sessionId,msg,config,deps.autoReplyData);
     },
-    welcome:async()=>!controlledWhatsAppTest && !isolated && config.welcomeMessage && await deps.countMessages(session.id,stored.remoteJid)===1 ? config.welcomeMessage : null,
+    welcome:async()=>{
+      if (controlledWhatsAppTest || isolated || !config.welcomeMessage) return null;
+      if (await deps.countMessages(session.id,stored.remoteJid)!==1) return null;
+      // Primeira conversa: saudação textual + botões rápidos do menu
+      // interativo (enviados como segunda mensagem pelo coordenador).
+      return { text: config.welcomeMessage, interactive: interactiveMenuPayload("buttons") };
+    },
     generate:async input=>{
       if (isolated && !isolatedValid()) throw new Error("ISOLATED_DEV_CONTENT_BLOCKED");
       const outcome=await deps.attend(input);
       const handoff = "humanHandoff" in outcome && outcome.humanHandoff===true;
       const text = outcome.message.content;
+      // firstContact usa o mesmo critério do logo (conversa nova ou
+      // inatividade >3h): garante o menu interativo na primeira conversa
+      // mesmo quando a sessão não tem welcomeMessage configurada.
+      const firstContact = !controlledWhatsAppTest && !isolated && "firstContact" in outcome && outcome.firstContact;
+      // Menu interativo só sai em modo operacional — os modos controlado/
+      // isolado exigem conteúdo 100% textual por desenho.
+      const interactiveMenuKind = "interactiveMenu" in outcome && outcome.interactiveMenu
+        ? outcome.interactiveMenu
+        : firstContact && !handoff ? "buttons" as const : null;
+      const interactive = interactiveMenuKind ? interactiveMenuPayload(interactiveMenuKind) : undefined;
       // Legenda do WhatsApp tem limite (~1024 chars): respostas longas vão
       // só como texto para não truncar a legenda.
-      if (!controlledWhatsAppTest && !isolated && "firstContact" in outcome && outcome.firstContact && text.length <= 1024) {
+      if (firstContact && text.length <= 1024) {
         const image = await clinicLogo();
-        if (image) return handoff ? { text, humanHandoff: true, media: { image } } : { text, media: { image } };
+        if (image) return handoff ? { text, humanHandoff: true, media: { image }, ...(interactive ? { interactive } : {}) } : { text, media: { image }, ...(interactive ? { interactive } : {}) };
       }
-      return handoff ? { text, humanHandoff: true } : text;
+      if (handoff) return interactive ? { text, humanHandoff: true, interactive } : { text, humanHandoff: true };
+      return interactive ? { text, interactive } : text;
     },
     persistResponse:async(payload,outgoingId)=>{
       if (controlledWhatsAppTest && (!payload || typeof payload !== "object" || !("text" in payload) || typeof payload.text !== "string")) {
@@ -309,6 +327,8 @@ export async function handlePersistedResponse(
       }
       const text=payload && typeof payload==="object" && "text" in payload && typeof payload.text==="string" ? payload.text
         : payload && typeof payload==="object" && "caption" in payload && typeof payload.caption==="string" ? payload.caption
+        : payload && typeof payload==="object" && "buttonsMessage" in payload && payload.buttonsMessage && typeof payload.buttonsMessage==="object" && "contentText" in payload.buttonsMessage && typeof payload.buttonsMessage.contentText==="string" ? payload.buttonsMessage.contentText
+        : payload && typeof payload==="object" && "listMessage" in payload && payload.listMessage && typeof payload.listMessage==="object" && "title" in payload.listMessage && typeof payload.listMessage.title==="string" ? payload.listMessage.title
         : "[Resposta operacional ou mídia]";
       await deps.upsertOutgoing(session.id,stored.remoteJid,outgoingId,text);
     },

@@ -26,8 +26,9 @@ export interface MenuOption {
   id: 'exams' | 'consultations' | 'procedures' | 'other';
   name: string;
   // "number" = dígito do menu (não carrega intenção); "text" = linguagem
-  // natural (a mensagem pode já conter respostas do fluxo de consultas).
-  via?: 'number' | 'text';
+  // natural (a mensagem pode já conter respostas do fluxo de consultas);
+  // "menu" = clique em menu interativo (id determinístico, sem trigger).
+  via?: 'number' | 'text' | 'menu';
 }
 
 export type ClinicQueryFn = typeof clinicQuery;

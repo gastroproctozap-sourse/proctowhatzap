@@ -667,6 +667,19 @@ async function processAndSaveMessage(
     } else if (messageContent?.contactMessage) {
         messageType = "CONTACT";
         text = messageContent.contactMessage.displayName || "";
+    } else if (messageContent?.listResponseMessage) {
+        // Clique em lista interativa: o rowId determinístico ("menu:<acao>")
+        // segue como texto para o attend rotear pelos mecanismos existentes.
+        messageType = "TEXT";
+        text = messageContent.listResponseMessage.singleSelectReply?.selectedRowId
+            || messageContent.listResponseMessage.title
+            || "";
+    } else if (messageContent?.buttonsResponseMessage) {
+        // Clique em botão de resposta rápida: mesmo contrato do rowId.
+        messageType = "TEXT";
+        text = messageContent.buttonsResponseMessage.selectedButtonId
+            || messageContent.buttonsResponseMessage.selectedDisplayText
+            || "";
     }
 
     // Determine effective participant for groups

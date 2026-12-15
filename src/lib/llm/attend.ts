@@ -17,6 +17,7 @@ import { buildConversationMemory, memoryContextLine } from "../clinic/conversati
 import { interpretClinicMessage, type SemanticInterpretation } from "./interpret";
 import { defaultCampaignDeps } from "../clinic/campaign-deps";
 import { handleCampaignReply } from "../clinic/campaign-service";
+import { INTERACTIVE_MENU_ACTIONS, MENU_KNOWLEDGE_QUERIES, parseInteractiveMenuAction } from "../clinic/interactive-menu";
 
 // Rótulo humano do contexto de agenda preservado ("de gastroenterologia
 // para sexta-feira, 27/11 pela manhã") — usado na oferta e no aceite.
@@ -439,8 +440,47 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
   if (isMenuBackCommand(message)) {
     await clearFlowState();
     await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), MAIN_MENU_REPLY, []);
-    return { conversationId, message: { role: "assistant" as const, content: MAIN_MENU_REPLY }, sources: [], identification: null, userDisplay: message };
+    return { conversationId, message: { role: "assistant" as const, content: MAIN_MENU_REPLY }, sources: [], identification: null, userDisplay: message, interactiveMenu: "buttons" as const };
   }
+  // Menu interativo do WhatsApp: o clique chega como "menu:<acao>"
+  // (extraído do rowId/buttonId pelo store). Cada ação reutiliza o
+  // mecanismo existente — fluxos via handleMenuOption, conhecimento via
+  // RAG com pergunta canônica, atendente via humanHandoff.
+  const menuAction = parseInteractiveMenuAction(message);
+  if (menuAction === INTERACTIVE_MENU_ACTIONS.more) {
+    const listText = "Aqui estão todas as opções do menu:";
+    await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), listText, []);
+    return { conversationId, message: { role: "assistant" as const, content: listText }, sources: [], identification: null, userDisplay: message, interactiveMenu: "list" as const };
+  }
+  if (menuAction === INTERACTIVE_MENU_ACTIONS.human) {
+    await clearFlowState();
+    await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), HUMAN_ACCEPT_REPLY, []);
+    return { conversationId, message: { role: "assistant" as const, content: HUMAN_ACCEPT_REPLY }, sources: [], identification: null, userDisplay: message, humanHandoff: true };
+  }
+  const menuKnowledgeQuery = menuAction ? MENU_KNOWLEDGE_QUERIES[menuAction] : undefined;
+  if (menuKnowledgeQuery) {
+    const menuIdentity = restoreIdentity(saved.messages, binding);
+    return knowledgeReply(deps, {
+      ownerId, conversationId, requestId,
+      expectedVersion: saved.conversation?.version || 0,
+      message: menuKnowledgeQuery, savedMessages: saved.messages, identity: menuIdentity, binding,
+      standalone: true,
+    });
+  }
+  const interactiveFlowId =
+    menuAction === INTERACTIVE_MENU_ACTIONS.consultations ? "consultations"
+    : menuAction === INTERACTIVE_MENU_ACTIONS.exams ? "exams"
+    : menuAction === INTERACTIVE_MENU_ACTIONS.procedures ? "procedures"
+    : null;
+  if (interactiveFlowId) {
+    // Navegação explícita: encerra fluxo ativo (como "menu" digitado) e
+    // injeta a opção determinística no ponto de detecção abaixo.
+    await clearFlowState();
+    currentFlowState = null;
+  }
+  const interactiveMenuOption = interactiveFlowId
+    ? { id: interactiveFlowId as "exams" | "consultations" | "procedures", name: interactiveFlowId === "exams" ? "Exames" : interactiveFlowId === "procedures" ? "Procedimentos" : "Consultas", via: "menu" as const }
+    : null;
   if (isExitCommand(message) || (!currentFlowState?.activeFlow && /^\s*5\s*[!.]*$/.test(message))) {
     await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), EXIT_CONFIRM_REPLY, []);
     return { conversationId, message: { role: "assistant" as const, content: EXIT_CONFIRM_REPLY }, sources: [], identification: null, userDisplay: message };
@@ -864,11 +904,12 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
         ? ({ consultation: "consultations", exam: "exams", procedure: "procedures" } as const)[semanticHigh!.service ?? "consultation"]
         : null;
   let menuOption =
-    detectMenuOption(message) ||
-    detectSchedulingIntent(message) ||
-    (engineFlow
-      ? { id: engineFlow, name: engineFlow === "exams" ? "Exames" : engineFlow === "procedures" ? "Procedimentos" : "Consultas", via: "text" as const }
-      : null);
+    interactiveMenuOption
+    ?? (detectMenuOption(message)
+      || detectSchedulingIntent(message)
+      || (engineFlow
+        ? { id: engineFlow, name: engineFlow === "exams" ? "Exames" : engineFlow === "procedures" ? "Procedimentos" : "Consultas", via: "text" as const }
+        : null));
   // Grafia aproximada de exame ("coloscopia") não casa nos termos
   // lexicais e detectSchedulingIntent cai em "consultations" por
   // default. O catálogo real decide antes do desvio: se a mensagem
