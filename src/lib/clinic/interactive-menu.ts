@@ -8,14 +8,16 @@ import { GREETING_REPLY, MAIN_MENU_REPLY, MENU_OPTIONS_REPLY } from "./conversat
 // para os mesmos caminhos dos fluxos atuais. Nenhuma regra de negócio
 // vive aqui.
 //
-// Formatos que o WhatsApp renderiza de verdade (verificado contra o
-// comportamento do cliente oficial):
-// - Botões: interactiveMessage native_flow (quick_reply) embrulhado em
-//   viewOnceMessage com messageContextInfo DENTRO do wrapper — um
-//   buttonsMessage legado é descartado silenciosamente pelo cliente.
-// - Lista: listMessage clássico (proto) com o nó biz->list no relay —
-//   compatível com iOS e Android.
-// Ambos exigem nós binários adicionais no relayMessage (interactiveMenuRelayNodes),
+// Formatos que o WhatsApp renderiza de verdade — alinhados à
+// implementação oficial do Baileys (PR #3031, v7.2.x), verificada
+// contra WAWebParseInteractiveMessageProto/WAWebSendMsgCreateFanoutStanza:
+// - Botões: interactiveMessage native_flow (quick_reply) DIRETO, sem
+//   wrapper viewOnceMessage (que o WhatsApp degrada para texto puro),
+//   com messageVersion:1 — sem ele o WA Web mostra placeholder.
+// - Lista: listMessage clássico com o nó biz hospedado (product_list,v2
+//   + quality_control) — apps só renderizam listas de remetente
+//   business hospedado.
+// Ambos exigem o nó binário biz no relayMessage (interactiveMenuRelayNodes),
 // senão o WhatsApp aceita o envio mas não exibe a mensagem.
 
 export const INTERACTIVE_MENU_ACTIONS = {
@@ -55,32 +57,23 @@ function quickReplyButton(id: string, displayText: string) {
 }
 
 // Botões rápidos (máx. 3): duas ações diretas + "Ver opções" que abre a
-// lista completa. Enviado como interactiveMessage native_flow dentro de
-// viewOnceMessage — o formato que o cliente oficial usa e renderiza.
+// lista completa. interactiveMessage nativo sem wrapper — o formato que
+// o Baileys oficial (getBizNodeForMessage/buildInteractiveMessage) emite.
 export function buildMainMenuButtonsMessage(): WAMessageContent {
   return {
-    viewOnceMessage: {
-      message: {
-        messageContextInfo: {
-          deviceListMetadata: {},
-          deviceListMetadataVersion: 2,
-        },
-        interactiveMessage: proto.Message.InteractiveMessage.create({
-          header: proto.Message.InteractiveMessage.Header.create({
-            hasMediaAttachment: false,
-          }),
-          body: proto.Message.InteractiveMessage.Body.create({ text: MENU_BODY }),
-          footer: proto.Message.InteractiveMessage.Footer.create({ text: MENU_FOOTER }),
-          nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
-            buttons: [
-              quickReplyButton(INTERACTIVE_MENU_ACTIONS.consultations, "Agendar consulta"),
-              quickReplyButton(INTERACTIVE_MENU_ACTIONS.exams, "Exames e preparos"),
-              quickReplyButton(INTERACTIVE_MENU_ACTIONS.more, "Ver opções"),
-            ],
-          }),
-        }),
-      },
-    },
+    interactiveMessage: proto.Message.InteractiveMessage.create({
+      body: proto.Message.InteractiveMessage.Body.create({ text: MENU_BODY }),
+      footer: proto.Message.InteractiveMessage.Footer.create({ text: MENU_FOOTER }),
+      nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+        // WA Web não renderiza native flow sem messageVersion <= 1.
+        messageVersion: 1,
+        buttons: [
+          quickReplyButton(INTERACTIVE_MENU_ACTIONS.consultations, "Agendar consulta"),
+          quickReplyButton(INTERACTIVE_MENU_ACTIONS.exams, "Exames e preparos"),
+          quickReplyButton(INTERACTIVE_MENU_ACTIONS.more, "Ver opções"),
+        ],
+      }),
+    }),
   };
 }
 
@@ -153,26 +146,35 @@ export function resolveMenuPresentation(input: {
 // Nós binários que o WhatsApp exige em volta de mensagens interativas.
 // Sem eles o relay aceita o envio (retorna "sent") mas o cliente
 // descarta a mensagem silenciosamente — foi o que aconteceu em produção.
-// Referência: formato emitido pelo cliente oficial (biz/interactive/
-// native_flow + bot em conversas privadas; biz/list para listas).
+// Formato idêntico ao getBizNodeForMessage do Baileys oficial (v7.2.x):
+// - interactiveMessage: biz/interactive(type=native_flow,v=1) com
+//   native_flow(name=quick_reply) — o nome vem do primeiro botão;
+//   receptores ignoram botões cujo flow name não corresponde ao nó.
+// - listMessage/buttonsMessage: biz hospedado (actual_actors/host_storage
+//   + quality_control) — os apps só renderizam listas de remetente
+//   business hospedado.
 export function interactiveMenuRelayNodes(
   payload: WAMessageContent,
-  jid: string,
 ): BinaryNode[] | undefined {
   if (payload?.listMessage) {
     return [
       {
         tag: "biz",
-        attrs: {},
-        content: [{ tag: "list", attrs: { type: "product_list", v: "2" } }],
+        attrs: {
+          actual_actors: "2",
+          host_storage: "2",
+          privacy_mode_ts: String(Math.floor(Date.now() / 1000)),
+        },
+        content: [
+          { tag: "list", attrs: { type: "product_list", v: "2" } },
+          { tag: "quality_control", attrs: { source_type: "third_party" } },
+        ],
       },
     ];
   }
-  const isInteractive = Boolean(
-    payload?.viewOnceMessage || payload?.interactiveMessage,
-  );
-  if (!isInteractive) return undefined;
-  const nodes: BinaryNode[] = [
+  // interactiveMessage direto (sem wrapper) — o unique formato nativo.
+  if (!payload?.interactiveMessage) return undefined;
+  return [
     {
       tag: "biz",
       attrs: {},
@@ -181,15 +183,12 @@ export function interactiveMenuRelayNodes(
           tag: "interactive",
           attrs: { type: "native_flow", v: "1" },
           content: [
-            { tag: "native_flow", attrs: { v: "9", name: "mixed" } },
+            // Todos os botões do menu são quick_reply → flow name
+            // derivado do primeiro botão, como o WA Web faz.
+            { tag: "native_flow", attrs: { name: "quick_reply" } },
           ],
         },
       ],
     },
   ];
-  // Conversas privadas recebem o nó bot (selo de IA); grupos não.
-  if (!jid.endsWith("@g.us")) {
-    nodes.push({ tag: "bot", attrs: { biz_bot: "1" } });
-  }
-  return nodes;
 }

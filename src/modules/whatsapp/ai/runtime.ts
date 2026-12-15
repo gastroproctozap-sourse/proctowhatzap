@@ -65,7 +65,7 @@ function clinicLogo(): Promise<Buffer | null> {
 
 // Texto legível de um payload para persistência no histórico do chat.
 // Cobre texto, mídia com legenda e os formatos interativos do menu
-// (viewOnceMessage>interactiveMessage e listMessage clássico).
+// (interactiveMessage nativo, viewOnce legado e listMessage clássico).
 function interactivePayloadText(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") return null;
   const p = payload as {
@@ -385,12 +385,13 @@ export async function handlePersistedResponse(
               ...(isolated ? {} : { quoted: msg }),
             });
             if (!fullMsg.message) throw new Error("INTERACTIVE_MESSAGE_EMPTY");
-            // WhatsApp exige nós wrapper (biz/interactive/native_flow/bot
-            // para botões; biz/list para listas) ou descarta a mensagem
-            // silenciosamente — o relay retornar "sent" não garante exibição.
+            // WhatsApp exige o nó biz wrapper (interactive/native_flow
+            // para botões; biz hospedado product_list para listas) ou
+            // degrada/descarta a mensagem — o relay retornar "sent" não
+            // garante exibição.
             await sock.relayMessage(destinationJid, fullMsg.message, {
               messageId: outgoingId,
-              additionalNodes: interactiveMenuRelayNodes(payload as WAMessageContent, destinationJid),
+              additionalNodes: interactiveMenuRelayNodes(payload as WAMessageContent),
             });
             if (fullMsg.key.id === outgoingId) acknowledged.set(outgoingId, fullMsg);
             logger.info("WhatsAppResponse", "Interactive message sent via Baileys relay", { outgoingId, destinationJid });
