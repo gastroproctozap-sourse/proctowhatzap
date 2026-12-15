@@ -10,7 +10,7 @@ import { getFlowStateStore, type FlowStateStore } from "../clinic/flow-state-sto
 import { defaultConsultationDeps, identificationAvailability } from "../clinic/consultation-agenda";
 import type { ClinicAttendOps } from "../clinic/menu-router";
 import { listExamCatalog, matchExamProcedure, defaultExamAgendaOps, type ExamAgendaOps } from "../clinic/exam-agenda";
-import { detectSocialIntent, GREETING_REPLY, FAREWELL_REPLY, isSideQuestion, isInformationalIntent, isCompoundQuestionWithScheduling, isCompoundKnowledgeQuestion, isScheduleChangeRequest, SCHEDULE_OFFER_SUFFIX, NEXT_NEED_REPLY, SCHEDULE_CHANGE_REPLY, CONTINUE_OFFER, expandAbbreviations, SIDE_QUESTION_NO_SOURCE, SIDE_QUESTION_FLOW_REMINDER, isHumanHandoffOffer, isHumanHandoffAccept, isHumanHandoffDecline, HUMAN_ACCEPT_REPLY, HUMAN_DECLINE_REPLY, SCHEDULE_OFFER_TAG, isScheduleOfferAccept, isScheduleOfferDecline, SCHEDULE_OFFER_DECLINE_REPLY, isMenuBackCommand, isExitCommand, exitConfirmVerdict, EXIT_CONFIRM_TAG, EXIT_CONFIRM_REPLY, EXIT_DECLINE_REPLY, MAIN_MENU_REPLY, withMenuHint } from "../clinic/conversation-style";
+import { detectSocialIntent, GREETING_REPLY, FAREWELL_REPLY, isSideQuestion, isInformationalIntent, isCompoundQuestionWithScheduling, isCompoundKnowledgeQuestion, isScheduleChangeRequest, SCHEDULE_OFFER_SUFFIX, NEXT_NEED_REPLY, SCHEDULE_CHANGE_REPLY, CONTINUE_OFFER, expandAbbreviations, SIDE_QUESTION_NO_SOURCE, SIDE_QUESTION_FLOW_REMINDER, isHumanHandoffOffer, isHumanHandoffAccept, isHumanHandoffDecline, HUMAN_ACCEPT_REPLY, HUMAN_DECLINE_REPLY, SCHEDULE_OFFER_TAG, isScheduleOfferAccept, isScheduleOfferDecline, SCHEDULE_OFFER_DECLINE_REPLY, isMenuBackCommand, isExitCommand, exitConfirmVerdict, EXIT_CONFIRM_TAG, EXIT_CONFIRM_REPLY, EXIT_DECLINE_REPLY, MAIN_MENU_REPLY, MENU_OPTIONS_REPLY, withMenuHint } from "../clinic/conversation-style";
 import { extractConsultationHints } from "../clinic/consultation-flow";
 import { analyzePatientMessage, analysisToConsultationSeed } from "../clinic/intent-engine";
 import { buildConversationMemory, memoryContextLine } from "../clinic/conversation-memory";
@@ -392,7 +392,9 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     }
     const replyText = socialIntent === "greeting" ? GREETING_REPLY : FAREWELL_REPLY;
     await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), replyText, []);
-    return { conversationId, message: { role: "assistant" as const, content: replyText }, sources: [], identification: null, userDisplay: message };
+    // Saudação sempre reapresenta o menu interativo (o texto é suprimido
+    // no envio — o card é a mensagem visível). Despedida não muda.
+    return { conversationId, message: { role: "assistant" as const, content: replyText }, sources: [], identification: null, userDisplay: message, ...(socialIntent === "greeting" ? { interactiveMenu: "buttons" as const } : {}) };
   }
 
   // Resposta à oferta de continuidade ("Posso ajudar com mais alguma coisa?"):
@@ -448,7 +450,7 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
   // RAG com pergunta canônica, atendente via humanHandoff.
   const menuAction = parseInteractiveMenuAction(message);
   if (menuAction === INTERACTIVE_MENU_ACTIONS.more) {
-    const listText = "Aqui estão todas as opções do menu:";
+    const listText = MENU_OPTIONS_REPLY;
     await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), listText, []);
     return { conversationId, message: { role: "assistant" as const, content: listText }, sources: [], identification: null, userDisplay: message, interactiveMenu: "list" as const };
   }
@@ -988,23 +990,47 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
   });
 }
 
-// "Nova conversa" para o logo da clínica: conversa sem mensagens ou cujo
-// último turno é anterior à janela de inatividade de 3h — o mesmo critério
-// previsto para o encerramento automático por inatividade. Uma conversa de
-// IA nunca zera sozinha, então sem esse critério o logo jamais seria enviado
-// a um contato que já tenha falado com a clínica.
+// Logo da clínica / "nova conversa": 3h sem mensagem DO PACIENTE.
 const FIRST_CONTACT_INACTIVITY_MS = 3 * 60 * 60 * 1000;
-function isFirstAttendance(messages: Array<{ created_at?: string }>): boolean {
-  if (!messages.length) return true;
-  const last = messages[messages.length - 1]?.created_at;
-  if (!last) return false;
-  const elapsed = Date.now() - new Date(last).getTime();
-  return Number.isFinite(elapsed) && elapsed >= FIRST_CONTACT_INACTIVITY_MS;
+// Janela de retorno para reapresentação do menu interativo: 30 minutos
+// sem mensagem DO PACIENTE (role "user") — mensagens da IA não contam.
+// Separada do firstContact (3h), que controla exclusivamente o logo.
+// As duas janelas usam a MESMA referência temporal: a última mensagem
+// recebida do paciente.
+const RETURN_MENU_INACTIVITY_MS = 30 * 60 * 1000;
+function lastPatientMessageAt(messages: Array<{ role?: string; created_at?: string }>): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === "user") return messages[i]?.created_at ?? null;
+  }
+  return null;
 }
 
 export async function attend(input: { ownerId: string; conversationId: string, requestId: string, message: string; trustedPhone?: string; sessionId?: string }, deps = attendanceDependencies) {
   const saved = await deps.getConversation(input.ownerId, input.conversationId, true);
-  const firstContact = isFirstAttendance(saved.messages);
+  // Snapshot ANTES do turno: as janelas medem a última mensagem do
+  // paciente anterior a esta — o commitTurn do turno atual não pode
+  // contaminar o cálculo (em alguns stores o array é vivo).
+  const windowMessages = saved.messages.slice();
+  const lastPatientAt = lastPatientMessageAt(windowMessages);
+  const patientElapsedMs = lastPatientAt ? Date.now() - new Date(lastPatientAt).getTime() : null;
+  const elapsedValid = patientElapsedMs !== null && Number.isFinite(patientElapsedMs);
+  // "Nova conversa"/logo: sem mensagens, sem mensagem anterior do paciente
+  // (ex.: só houve mensagens da IA) ou >=3h desde a última fala do paciente.
+  const firstContact = windowMessages.length === 0
+    || patientElapsedMs === null
+    || (elapsedValid && patientElapsedMs >= FIRST_CONTACT_INACTIVITY_MS);
+  const returnedAfterMenu = elapsedValid && patientElapsedMs >= RETURN_MENU_INACTIVITY_MS;
   const result = await attendTurn(input, deps);
-  return firstContact ? { ...result, firstContact: true as const } : result;
+  const withFirst = firstContact ? { ...result, firstContact: true as const } : result;
+  // Retorno >=30min desde a última mensagem do paciente: reapresenta o
+  // menu interativo (sem logo — esse segue só a janela de 3h). Não
+  // sobrescreve menu explícito (comando MENU, "Ver opções") nem handoff.
+  if (
+    returnedAfterMenu
+    && !("interactiveMenu" in withFirst && withFirst.interactiveMenu)
+    && !("humanHandoff" in withFirst && withFirst.humanHandoff === true)
+  ) {
+    return { ...withFirst, interactiveMenu: "buttons" as const };
+  }
+  return withFirst;
 }

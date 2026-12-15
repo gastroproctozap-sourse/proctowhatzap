@@ -22,8 +22,7 @@ import {
   emitHumanReferralUpdate,
 } from "@/lib/attendance-socket";
 import type { ReplyConfig } from "./reply-policy";
-import { interactiveMenuPayload, interactiveMenuRelayNodes } from "@/lib/clinic/interactive-menu";
-import { GREETING_REPLY } from "@/lib/clinic/conversation-style";
+import { interactiveMenuPayload, interactiveMenuRelayNodes, resolveMenuPresentation } from "@/lib/clinic/interactive-menu";
 import {
   assertOperationalMode,
   controlledWhatsAppTestContactJid,
@@ -333,18 +332,19 @@ export async function handlePersistedResponse(
       const firstContact = !controlledWhatsAppTest && !isolated && "firstContact" in outcome && outcome.firstContact;
       // Menu interativo só sai em modo operacional — os modos controlado/
       // isolado exigem conteúdo 100% textual por desenho.
-      const interactiveMenuKind = "interactiveMenu" in outcome && outcome.interactiveMenu
-        ? outcome.interactiveMenu
-        : firstContact && !handoff ? "buttons" as const : null;
-      const interactive = interactiveMenuKind ? interactiveMenuPayload(interactiveMenuKind) : undefined;
-      // Saudação de primeiro contato ("oi"/"olá"): o card interativo já é
-      // a mensagem de entrada — nada mais é enviado (nem texto, nem logo).
-      const bareMenu = firstContact && interactiveMenuKind === "buttons" && text === GREETING_REPLY;
-      const replyText = bareMenu ? "" : text;
-      // Legenda do WhatsApp tem limite (~1024 chars): respostas longas vão
-      // só como texto para não truncar a legenda. No bareMenu o logo não
-      // sai — a apresentação é uma única mensagem interativa.
-      if (!bareMenu && firstContact && replyText.length <= 1024) {
+      // Decisão de apresentação pura: textos legados (saudação, menu
+      // numerado, "ver opções") são suprimidos quando há payload
+      // interativo — o card já é a mensagem visível. O logo segue
+      // exclusivamente a janela de 3h (firstContact), independente do menu.
+      const presentation = resolveMenuPresentation({
+        text,
+        interactiveMenu: "interactiveMenu" in outcome ? (outcome.interactiveMenu as "buttons" | "list" | undefined) ?? null : null,
+        firstContact: firstContact === true,
+        handoff,
+      });
+      const interactive = presentation.interactiveKind ? interactiveMenuPayload(presentation.interactiveKind) : undefined;
+      const replyText = presentation.replyText;
+      if (presentation.sendLogo) {
         const image = await clinicLogo();
         if (image) return handoff ? { text: replyText, humanHandoff: true, media: { image }, ...(interactive ? { interactive } : {}) } : { text: replyText, media: { image }, ...(interactive ? { interactive } : {}) };
       }

@@ -344,7 +344,10 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
             // falhar, o fallback textual evita silêncio no chat.
             if (interactive){
               const interactiveResult=await send(interactive,{auxiliary:true}).catch(error=>{logger.warn("Coordinator","interactive menu send failed",{error:error instanceof Error?error.message:String(error)}); return undefined;});
-              if(!receipt.response && !media && !interactiveResult) await send({text:INTERACTIVE_MENU_FALLBACK_TEXT}).catch(()=>{});
+              // Sem texto de resposta e sem interativo entregue, o paciente
+              // ficaria só com o logo (ou nada) — fallback textual garante
+              // que exista sempre uma instrução de como pedir o menu.
+              if(!receipt.response && !interactiveResult) await send({text:INTERACTIVE_MENU_FALLBACK_TEXT}).catch(()=>{});
             }
             // "Sim" à oferta de atendente: a confirmação já foi entregue;
             // agora pausa a automação e registra o encaminhamento uma única

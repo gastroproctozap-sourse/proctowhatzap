@@ -48,6 +48,10 @@ export const GREETING_REPLY =
 export const FAREWELL_REPLY =
   "Por nada! Foi um prazer atender você. A Procto Gastro está sempre à disposição — tenha um ótimo dia!";
 
+// Texto persistido quando o paciente toca em "Ver opções" — suprimido no
+// envio porque a lista interativa já é a mensagem visível.
+export const MENU_OPTIONS_REPLY = "Aqui estão todas as opções do menu:";
+
 // Oferta de continuidade exibida ao concluir uma solicitação ou confirmação.
 export const CONTINUE_OFFER = "Posso ajudar você com mais alguma coisa?";
 

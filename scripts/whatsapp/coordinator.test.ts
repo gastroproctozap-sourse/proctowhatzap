@@ -446,3 +446,31 @@ test("auto-reply mode and context regression",async t=>{
   });
   await t.test("deterministic IDs are stable but separated by session and message",()=>{assert.equal(scopedId("a","b"),scopedId("a","b"));assert.notEqual(scopedId("a","b"),scopedId("b","a"));});
 });
+
+test("menu interativo: saudação antiga nunca é transmitida e falha cai em fallback curto",async t=>{
+  // Cenário 1: resposta vazia intencional (só card) + interativo OK →
+  // nenhum texto é enviado.
+  const ok=await fixture(t);
+  ok.d.generate=async()=>({text:"",interactive:{viewOnceMessage:{message:{}}}});
+  const interactivePayloads:unknown[]=[];
+  ok.d.send=async(payload,id)=>{ok.sent.push(payload);if(payload&&typeof payload==="object"&&!("text" in payload))interactivePayloads.push(payload);return {kind:"sent",id};};
+  await coordinateResponse(incoming,ok.d);
+  const okTexts=ok.sent.filter(p=>p&&typeof p==="object"&&"text" in p).map(p=>(p as {text:string}).text);
+  assert.equal(okTexts.length,0,"nenhum texto deveria sair quando só o card é enviado");
+  assert.equal(interactivePayloads.length,1);
+
+  // Cenário 2: interativo falha → fallback curto; textos legados
+  // (saudação/menu numerado) jamais aparecem em nenhum payload.
+  const fail=await fixture(t);
+  fail.d.generate=async()=>({text:"",interactive:{viewOnceMessage:{message:{}}}});
+  fail.d.send=async(payload,id)=>{fail.sent.push(payload);if(payload&&typeof payload==="object"&&!("text" in payload))return {kind:"unknown"};return {kind:"sent",id};};
+  await coordinateResponse(incoming,fail.d);
+  const texts=fail.sent.filter(p=>p&&typeof p==="object"&&"text" in p).map(p=>(p as {text:string}).text);
+  assert.equal(texts.length,1,"fallback textual único esperado");
+  assert.match(texts[0],/MENU/);
+  for(const payload of fail.sent){
+    const body=payload&&typeof payload==="object"?(payload as {text?:string;caption?:string}).text ?? (payload as {caption?:string}).caption ?? "":"";
+    assert.ok(!body.includes("Seja muito bem-vindo"),"saudação antiga vazou");
+    assert.ok(!/^1\s*[-–.)]?\s*Exames/m.test(body),"menu numerado antigo vazou");
+  }
+});

@@ -1,5 +1,6 @@
 import { proto } from "@whiskeysockets/baileys";
 import type { BinaryNode, WAMessageContent } from "@whiskeysockets/baileys";
+import { GREETING_REPLY, MAIN_MENU_REPLY, MENU_OPTIONS_REPLY } from "./conversation-style";
 
 // Menu inicial interativo do WhatsApp — camada de apresentação sobre o
 // roteador existente. Os identificadores são determinísticos e trafegam
@@ -113,6 +114,40 @@ export function buildMainMenuListMessage(): WAMessageContent {
 
 export function interactiveMenuPayload(kind: InteractiveMenuKind): WAMessageContent {
   return kind === "list" ? buildMainMenuListMessage() : buildMainMenuButtonsMessage();
+}
+
+// Textos de apresentação legados que nunca mais são transmitidos quando
+// há payload interativo — saudação, menu numerado e "ver opções". Todos
+// continuam persistidos no histórico para contexto da conversa.
+const MENU_PRESENTATION_TEXTS = new Set([GREETING_REPLY, MAIN_MENU_REPLY, MENU_OPTIONS_REPLY]);
+
+export type MenuPresentationDecision = {
+  // Tipo de payload interativo a enviar (null = nenhum).
+  interactiveKind: InteractiveMenuKind | null;
+  // Texto a transmitir ("" quando a apresentação é só o card/lista).
+  replyText: string;
+  // Logo da clínica: exclusivamente a janela de 3h (firstContact =
+  // conversa vazia ou inatividade >=3h), nunca por comando MENU.
+  sendLogo: boolean;
+};
+
+// Decisão pura de apresentação — separa a lógica do menu da lógica do
+// logo, como exigido: o menu aparece nos gatilhos de entrada/comando e
+// o logo apenas na primeira interação ou retorno após 3h.
+export function resolveMenuPresentation(input: {
+  text: string;
+  interactiveMenu?: InteractiveMenuKind | null;
+  firstContact: boolean;
+  handoff?: boolean;
+}): MenuPresentationDecision {
+  const interactiveKind =
+    input.interactiveMenu ?? (input.firstContact && !input.handoff ? "buttons" : null);
+  const bareMenu = Boolean(interactiveKind) && MENU_PRESENTATION_TEXTS.has(input.text);
+  const replyText = bareMenu ? "" : input.text;
+  // Legenda do WhatsApp tem limite (~1024 chars): respostas longas vão
+  // só como texto para não truncar a legenda.
+  const sendLogo = input.firstContact && replyText.length <= 1024;
+  return { interactiveKind, replyText, sendLogo };
 }
 
 // Nós binários que o WhatsApp exige em volta de mensagens interativas.
