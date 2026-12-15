@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Slider } from "@/components/ui/slider";
 import { Progress } from "@/components/ui/progress";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogClose } from "@/components/ui/dialog";
-import { RefreshCw, Send, CheckCircle2, XCircle, Radio, Clock, AlertTriangle, History, Eye, Calendar } from "lucide-react";
+import { RefreshCw, Send, CheckCircle2, XCircle, Radio, Clock, AlertTriangle, History, Eye, Calendar, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useSession } from "@/components/dashboard/session-provider";
 import { SessionGuard } from "@/components/dashboard/session-guard";
@@ -50,6 +50,30 @@ interface BroadcastRecipient {
     sentAt: string | null;
 }
 
+interface AudienceItem {
+    key: string;
+    patientName: string | null;
+    phoneDigits: string | null;
+    jid: string | null;
+    scheduledFor: string | null;
+    serviceLabel: string | null;
+    professionalId: string | null;
+    professionalName: string | null;
+    source: "XCLINIC" | "WA_AKG";
+    appointments: number;
+}
+
+interface AudienceProfessional {
+    id: string;
+    name: string;
+}
+
+const spToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+const spPlusDays = (days: number) => {
+    const d = new Date(Date.now() + days * 86_400_000);
+    return d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+};
+
 export default function BroadcastPage() {
     const { sessionId } = useSession();
     const [contacts, setContacts] = useState("");
@@ -65,6 +89,17 @@ export default function BroadcastPage() {
     const [selectedLog, setSelectedLog] = useState<BroadcastLog | null>(null);
     const [detailOpen, setDetailOpen] = useState(false);
     const [detailLoading, setDetailLoading] = useState(false);
+
+    // Audience — pacientes da agenda da clínica (filtro por profissional/período)
+    const [audienceFrom, setAudienceFrom] = useState(spToday());
+    const [audienceTo, setAudienceTo] = useState(spPlusDays(14));
+    const [audienceItems, setAudienceItems] = useState<AudienceItem[] | null>(null);
+    const [audienceProfessionals, setAudienceProfessionals] = useState<AudienceProfessional[]>([]);
+    const [audienceProfessional, setAudienceProfessional] = useState("");
+    const [audienceFilter, setAudienceFilter] = useState("");
+    const [audienceSelected, setAudienceSelected] = useState<Set<string>>(new Set());
+    const [audienceLoading, setAudienceLoading] = useState(false);
+    const [audienceError, setAudienceError] = useState("");
 
     const { getSocket, joinSession } = useSocket();
 
@@ -135,6 +170,55 @@ export default function BroadcastPage() {
         } finally {
             setDetailLoading(false);
         }
+    };
+
+    // Carrega pacientes com agendamento na agenda da clínica no período.
+    const loadAudience = async () => {
+        setAudienceLoading(true);
+        setAudienceError("");
+        try {
+            const res = await fetch(`/api/clinic/broadcast-audience?from=${audienceFrom}&to=${audienceTo}`, { cache: "no-store" });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+            setAudienceItems(data.items || []);
+            setAudienceProfessionals(data.professionals || []);
+            setAudienceSelected(new Set());
+        } catch (e) {
+            setAudienceError(e instanceof Error ? e.message : "Falha ao carregar pacientes da agenda.");
+            setAudienceItems(null);
+        } finally {
+            setAudienceLoading(false);
+        }
+    };
+
+    const audienceFiltered = (audienceItems ?? []).filter(i => {
+        if (audienceProfessional && i.professionalId !== audienceProfessional) return false;
+        const q = audienceFilter.trim().toLowerCase();
+        if (q && !(i.patientName ?? "").toLowerCase().includes(q) && !(i.phoneDigits ?? "").includes(q)) return false;
+        return true;
+    });
+
+    const toggleAudience = (key: string) => setAudienceSelected(s => {
+        const n = new Set(s);
+        if (n.has(key)) n.delete(key); else n.add(key);
+        return n;
+    });
+
+    const toggleAllAudience = () => setAudienceSelected(s =>
+        s.size === audienceFiltered.length ? new Set() : new Set(audienceFiltered.map(i => i.key)));
+
+    // Injeta os JIDs/telefones selecionados na lista de destinatários,
+    // sem duplicar números já digitados.
+    const useAudienceSelected = () => {
+        const picked = (audienceItems ?? [])
+            .filter(i => audienceSelected.has(i.key))
+            .map(i => i.jid ?? i.phoneDigits)
+            .filter((v): v is string => !!v);
+        if (!picked.length) return;
+        const existing = new Set(contacts.split(/[\n,]+/).map(s => s.trim()).filter(Boolean));
+        const merged = [...existing, ...picked.filter(p => !existing.has(p))];
+        setContacts(merged.join("\n"));
+        toast.success(`${picked.length} paciente(s) adicionado(s) aos destinatários.`);
     };
 
     const handleSend = async () => {
@@ -290,6 +374,99 @@ export default function BroadcastPage() {
                                 </CardContent>
                             </Card>
                         </div>
+
+                        {/* Pacientes da agenda da clínica */}
+                        <Card>
+                            <CardHeader>
+                                <CardTitle className="flex items-center gap-2">
+                                    <Users className="h-5 w-5" />
+                                    Pacientes da agenda
+                                </CardTitle>
+                                <CardDescription>
+                                    Selecione pacientes com agendamento no período — o nome e o telefone aparecem na lista e os selecionados entram como destinatários.
+                                </CardDescription>
+                            </CardHeader>
+                            <CardContent className="space-y-4">
+                                <div className="flex items-end gap-3 flex-wrap">
+                                    <div className="space-y-1">
+                                        <Label className="text-xs">De</Label>
+                                        <input type="date" className="border rounded px-2 py-1.5 text-sm bg-background" value={audienceFrom} onChange={e => setAudienceFrom(e.target.value)} />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label className="text-xs">Até</Label>
+                                        <input type="date" className="border rounded px-2 py-1.5 text-sm bg-background" value={audienceTo} onChange={e => setAudienceTo(e.target.value)} />
+                                    </div>
+                                    <Button variant="outline" size="sm" onClick={loadAudience} disabled={audienceLoading}>
+                                        {audienceLoading ? <RefreshCw className="h-4 w-4 mr-1 animate-spin" /> : <Users className="h-4 w-4 mr-1" />}
+                                        Carregar pacientes
+                                    </Button>
+                                    {audienceError && <span className="text-sm text-red-500">{audienceError}</span>}
+                                </div>
+
+                                {audienceItems !== null && (
+                                    <>
+                                        <div className="flex items-center gap-3 flex-wrap">
+                                            <select
+                                                className="border rounded px-2 py-1.5 text-sm bg-background"
+                                                value={audienceProfessional}
+                                                onChange={e => { setAudienceProfessional(e.target.value); setAudienceSelected(new Set()); }}
+                                            >
+                                                <option value="">Todos os profissionais</option>
+                                                {audienceProfessionals.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                            </select>
+                                            <input
+                                                className="border rounded px-2 py-1.5 text-sm bg-background w-56"
+                                                placeholder="Buscar por nome ou telefone"
+                                                value={audienceFilter}
+                                                onChange={e => { setAudienceFilter(e.target.value); setAudienceSelected(new Set()); }}
+                                            />
+                                            <span className="text-sm text-muted-foreground">{audienceFiltered.length} paciente(s)</span>
+                                            <Button variant="outline" size="sm" onClick={toggleAllAudience} disabled={!audienceFiltered.length}>
+                                                {audienceSelected.size === audienceFiltered.length && audienceFiltered.length ? "Desmarcar todos" : "Selecionar todos"}
+                                            </Button>
+                                            <Button size="sm" onClick={useAudienceSelected} disabled={!audienceSelected.size}>
+                                                Usar selecionados ({audienceSelected.size})
+                                            </Button>
+                                        </div>
+
+                                        <div className="max-h-72 overflow-auto rounded border">
+                                            <table className="w-full text-sm">
+                                                <thead className="bg-muted sticky top-0">
+                                                    <tr>
+                                                        <th className="p-2 w-8"></th>
+                                                        <th className="p-2 text-left">Paciente</th>
+                                                        <th className="p-2 text-left">Telefone</th>
+                                                        <th className="p-2 text-left">Data/Hora</th>
+                                                        <th className="p-2 text-left">Serviço</th>
+                                                        <th className="p-2 text-left">Profissional</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {audienceFiltered.length === 0 ? (
+                                                        <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">Nenhum paciente com agendamento no período/filtro.</td></tr>
+                                                    ) : audienceFiltered.map(i => (
+                                                        <tr key={i.key} className="border-t">
+                                                            <td className="p-2">
+                                                                <input type="checkbox" checked={audienceSelected.has(i.key)} onChange={() => toggleAudience(i.key)} />
+                                                            </td>
+                                                            <td className="p-2">
+                                                                {i.patientName ?? "—"}
+                                                                {i.appointments > 1 && <span className="ml-1 text-xs text-muted-foreground">({i.appointments} agendamentos)</span>}
+                                                                {i.source === "WA_AKG" && <span className="ml-1 text-xs text-blue-600">WA</span>}
+                                                            </td>
+                                                            <td className="p-2 font-mono text-xs">{i.phoneDigits ?? "—"}</td>
+                                                            <td className="p-2 whitespace-nowrap">{i.scheduledFor ? formatTime(i.scheduledFor) : "—"}</td>
+                                                            <td className="p-2">{i.serviceLabel ?? "—"}</td>
+                                                            <td className="p-2">{i.professionalName ?? "—"}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </>
+                                )}
+                            </CardContent>
+                        </Card>
 
                         {/* Live Progress */}
                         {broadcastProgress && (
