@@ -26,6 +26,10 @@ export type ResponseDependencies = {
   endFlow?: (input: { sessionId: string; chat: string }) => Promise<void>;
   notifyHumanReferral?: (sessionId: string, jid: string) => Promise<void>;
 };
+// Fallback textual mínimo quando o menu interativo é a única mensagem de
+// entrada e o envio falha — evita silêncio total no primeiro contato.
+const INTERACTIVE_MENU_FALLBACK_TEXT = "Como posso ajudar você hoje? Digite MENU para ver as opções de atendimento.";
+
 export function eligibleForAi(m: Incoming, settings: ChannelSettings, enabled: boolean) {
   // Allow AI for: test sessions (demo-ai-), isolated sessions, OR operational sessions when testOnly=false
   const sessionAllowed = m.sessionId.startsWith("demo-ai-") || m.isolatedSession === true || !settings.testOnly;
@@ -300,10 +304,16 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
           receipt.decision="welcome";
           const welcomeText=typeof welcome==="string"?welcome:welcome.text;
           const welcomeInteractive=typeof welcome==="object"?welcome.interactive:undefined;
-          await send({text:welcomeText});
-          // Menu interativo da primeira conversa: segunda mensagem com os
-          // botões rápidos. Cada send passa pelo journal/antispam/human-check.
-          if(welcomeInteractive) await send(welcomeInteractive,{auxiliary:true}).catch(error=>logger.warn("Coordinator","interactive welcome send failed",{error:error instanceof Error?error.message:String(error)}));
+          // welcomeText pode ser vazio quando o menu interativo já é a
+          // mensagem de entrada — nesse caso só o payload interativo sai.
+          if(welcomeText || !welcomeInteractive) await send({text:welcomeText});
+          // Menu interativo da primeira conversa: único conteúdo de
+          // entrada quando welcomeText é vazio. Se o envio falhar e nada
+          // mais foi mandado, cai no fallback textual.
+          if(welcomeInteractive){
+            const interactiveResult=await send(welcomeInteractive,{auxiliary:true}).catch(error=>{logger.warn("Coordinator","interactive welcome send failed",{error:error instanceof Error?error.message:String(error)}); return undefined;});
+            if(!welcomeText && !interactiveResult) await send({text:INTERACTIVE_MENU_FALLBACK_TEXT}).catch(()=>{});
+          }
         }
         else {
           const enabled = await d.enabled();
@@ -328,9 +338,14 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
             if (receipt.response || media || !interactive) {
               await send(media ? { image: media.image, caption: receipt.response } : { text: receipt.response });
             }
-            // Menu interativo (comando MENU / "Ver opções"): enviado como
-            // mensagem separada após a resposta textual.
-            if (interactive) await send(interactive,{auxiliary:true}).catch(error=>logger.warn("Coordinator","interactive menu send failed",{error:error instanceof Error?error.message:String(error)}));
+            // Menu interativo (comando MENU / "Ver opções" / primeiro
+            // contato): mensagem separada após a resposta textual. Se nada
+            // mais foi enviado (resposta vazia intencional) e o interativo
+            // falhar, o fallback textual evita silêncio no chat.
+            if (interactive){
+              const interactiveResult=await send(interactive,{auxiliary:true}).catch(error=>{logger.warn("Coordinator","interactive menu send failed",{error:error instanceof Error?error.message:String(error)}); return undefined;});
+              if(!receipt.response && !media && !interactiveResult) await send({text:INTERACTIVE_MENU_FALLBACK_TEXT}).catch(()=>{});
+            }
             // "Sim" à oferta de atendente: a confirmação já foi entregue;
             // agora pausa a automação e registra o encaminhamento uma única
             // vez (replays da mesma mensagem saem como duplicate antes daqui).

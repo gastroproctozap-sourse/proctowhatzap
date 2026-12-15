@@ -314,11 +314,13 @@ export async function handlePersistedResponse(
       return handleAutoReply(proxy,sessionId,msg,config,deps.autoReplyData);
     },
     welcome:async()=>{
-      if (controlledWhatsAppTest || isolated || !config.welcomeMessage) return null;
+      if (controlledWhatsAppTest || isolated) return null;
       if (await deps.countMessages(session.id,stored.remoteJid)!==1) return null;
-      // Primeira conversa: saudação textual + botões rápidos do menu
-      // interativo (enviados como segunda mensagem pelo coordenador).
-      return { text: config.welcomeMessage, interactive: interactiveMenuPayload("buttons") };
+      // Primeira conversa: o menu interativo É a mensagem de entrada —
+      // nenhuma saudação textual (welcomeMessage legado ou GREETING_REPLY)
+      // acompanha o card. welcomeMessage permanece configurável, mas não
+      // é mais enviado.
+      return { text: "", interactive: interactiveMenuPayload("buttons") };
     },
     generate:async input=>{
       if (isolated && !isolatedValid()) throw new Error("ISOLATED_DEV_CONTENT_BLOCKED");
@@ -335,15 +337,14 @@ export async function handlePersistedResponse(
         ? outcome.interactiveMenu
         : firstContact && !handoff ? "buttons" as const : null;
       const interactive = interactiveMenuKind ? interactiveMenuPayload(interactiveMenuKind) : undefined;
-      // Saudação de primeiro contato ("oi"/"olá"): o corpo do card
-      // interativo já é a mensagem de boas-vindas — enviar o GREETING_REPLY
-      // junto duplicaria a saudação. O texto é zerado e o coordenador
-      // envia somente a mídia (logo) + o menu.
+      // Saudação de primeiro contato ("oi"/"olá"): o card interativo já é
+      // a mensagem de entrada — nada mais é enviado (nem texto, nem logo).
       const bareMenu = firstContact && interactiveMenuKind === "buttons" && text === GREETING_REPLY;
       const replyText = bareMenu ? "" : text;
       // Legenda do WhatsApp tem limite (~1024 chars): respostas longas vão
-      // só como texto para não truncar a legenda.
-      if (firstContact && replyText.length <= 1024) {
+      // só como texto para não truncar a legenda. No bareMenu o logo não
+      // sai — a apresentação é uma única mensagem interativa.
+      if (!bareMenu && firstContact && replyText.length <= 1024) {
         const image = await clinicLogo();
         if (image) return handoff ? { text: replyText, humanHandoff: true, media: { image }, ...(interactive ? { interactive } : {}) } : { text: replyText, media: { image }, ...(interactive ? { interactive } : {}) };
       }
