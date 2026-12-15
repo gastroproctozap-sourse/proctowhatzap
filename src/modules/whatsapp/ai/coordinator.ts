@@ -319,11 +319,17 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
             // clínica: a saudação vai como legenda. O runtime garante que a
             // mídia só é anexada nesse caso; em falha de envio a camada de
             // transporte faz fallback para o texto puro.
+            const interactive = typeof generated !== "string" ? generated.interactive : undefined;
             const media = typeof generated !== "string" ? generated.media : undefined;
-            await send(media ? { image: media.image, caption: receipt.response } : { text: receipt.response });
+            // Resposta textual pode ser intencionalmente vazia quando o
+            // menu interativo já carrega a mensagem (ex.: saudação de
+            // primeiro contato) — a mídia (logo) ainda sai com legenda
+            // vazia; sem mídia e sem texto, só o payload interativo sai.
+            if (receipt.response || media || !interactive) {
+              await send(media ? { image: media.image, caption: receipt.response } : { text: receipt.response });
+            }
             // Menu interativo (comando MENU / "Ver opções"): enviado como
             // mensagem separada após a resposta textual.
-            const interactive = typeof generated !== "string" ? generated.interactive : undefined;
             if (interactive) await send(interactive,{auxiliary:true}).catch(error=>logger.warn("Coordinator","interactive menu send failed",{error:error instanceof Error?error.message:String(error)}));
             // "Sim" à oferta de atendente: a confirmação já foi entregue;
             // agora pausa a automação e registra o encaminhamento uma única

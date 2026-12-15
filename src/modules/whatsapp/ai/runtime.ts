@@ -23,6 +23,7 @@ import {
 } from "@/lib/attendance-socket";
 import type { ReplyConfig } from "./reply-policy";
 import { interactiveMenuPayload, interactiveMenuRelayNodes } from "@/lib/clinic/interactive-menu";
+import { GREETING_REPLY } from "@/lib/clinic/conversation-style";
 import {
   assertOperationalMode,
   controlledWhatsAppTestContactJid,
@@ -334,14 +335,20 @@ export async function handlePersistedResponse(
         ? outcome.interactiveMenu
         : firstContact && !handoff ? "buttons" as const : null;
       const interactive = interactiveMenuKind ? interactiveMenuPayload(interactiveMenuKind) : undefined;
+      // Saudação de primeiro contato ("oi"/"olá"): o corpo do card
+      // interativo já é a mensagem de boas-vindas — enviar o GREETING_REPLY
+      // junto duplicaria a saudação. O texto é zerado e o coordenador
+      // envia somente a mídia (logo) + o menu.
+      const bareMenu = firstContact && interactiveMenuKind === "buttons" && text === GREETING_REPLY;
+      const replyText = bareMenu ? "" : text;
       // Legenda do WhatsApp tem limite (~1024 chars): respostas longas vão
       // só como texto para não truncar a legenda.
-      if (firstContact && text.length <= 1024) {
+      if (firstContact && replyText.length <= 1024) {
         const image = await clinicLogo();
-        if (image) return handoff ? { text, humanHandoff: true, media: { image }, ...(interactive ? { interactive } : {}) } : { text, media: { image }, ...(interactive ? { interactive } : {}) };
+        if (image) return handoff ? { text: replyText, humanHandoff: true, media: { image }, ...(interactive ? { interactive } : {}) } : { text: replyText, media: { image }, ...(interactive ? { interactive } : {}) };
       }
-      if (handoff) return interactive ? { text, humanHandoff: true, interactive } : { text, humanHandoff: true };
-      return interactive ? { text, interactive } : text;
+      if (handoff) return interactive ? { text: replyText, humanHandoff: true, interactive } : { text: replyText, humanHandoff: true };
+      return interactive ? { text: replyText, interactive } : replyText;
     },
     persistResponse:async(payload,outgoingId)=>{
       if (controlledWhatsAppTest && (!payload || typeof payload !== "object" || !("text" in payload) || typeof payload.text !== "string")) {
