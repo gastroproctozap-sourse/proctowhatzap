@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle, MessageCircle } from "lucide-react";
+import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle, MessageCircle, Inbox } from "lucide-react";
 import { useSession } from "@/components/dashboard/session-provider";
 import { chatJidToPath } from "@/lib/chat-jid-path";
 import { AgendaCalendar, type CalMonthDay, type CalSlot, type CalView } from "./agenda-calendar";
@@ -324,6 +324,9 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
   const [requestDate, setRequestDate] = useState("");
   const [requestConfirmation, setRequestConfirmation] = useState("");
   const [calView, setCalView] = useState<CalView>("day");
+  // Abas da agenda: apenas organização visual — todo o estado (data,
+  // filtros, seleções) permanece no componente e sobrevive à troca.
+  const [agendaTab, setAgendaTab] = useState<"calendar" | "day" | "requests">("calendar");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
@@ -892,8 +895,12 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
     const id = new URLSearchParams(window.location.search).get("request");
     if (!id) return;
     window.history.replaceState(null, "", window.location.pathname);
+    setAgendaTab("requests");
     toggleRequest(id);
-    requestsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // A seção só existe no DOM depois que a aba renderiza — rola com
+    // um pequeno atraso para o scrollIntoView encontrar o elemento.
+    const timer = setTimeout(() => requestsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
@@ -1140,7 +1147,43 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
 
       {error && <p role="alert" className="rounded-lg border border-red-400 p-3 text-red-600">{error}</p>}
 
+      {view === "agenda" && (
+        <div className="flex gap-1 overflow-x-auto border-b" role="tablist" aria-label="Seções da agenda">
+          {([
+            { id: "calendar", label: "Calendário da agenda", icon: CalendarDays },
+            { id: "day", label: "Agenda do dia", icon: CalendarClock },
+            { id: "requests", label: "Solicitações de agendamento", icon: Inbox },
+          ] as const).map(t => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={agendaTab === t.id}
+              onClick={() => setAgendaTab(t.id)}
+              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors ${agendaTab === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            >
+              <t.icon className="h-4 w-4" />
+              {t.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {view === "agenda" && (<>
+      {agendaTab === "calendar" && (
+      <AgendaCalendar
+        view={calView}
+        anchorDate={date}
+        slots={(data.agenda.rangeSlots ?? data.agenda.slots) as unknown as CalSlot[]}
+        monthDays={data.agenda.month ?? []}
+        professionalNames={professionalNames}
+        professionals={medProfessionals.map(p => ({ id: p.id, name: p.name }))}
+        filters={{ specialtyId, slotStatus, slotSource }}
+        onNavigate={(d) => { setCalView("day"); setDate(d); }}
+        onViewChange={setCalView}
+      />
+      )}
+      {agendaTab === "day" && (<>
       {data.kpis && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {([
@@ -1160,17 +1203,6 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
           ))}
         </div>
       )}
-      <AgendaCalendar
-        view={calView}
-        anchorDate={date}
-        slots={(data.agenda.rangeSlots ?? data.agenda.slots) as unknown as CalSlot[]}
-        monthDays={data.agenda.month ?? []}
-        professionalNames={professionalNames}
-        professionals={medProfessionals.map(p => ({ id: p.id, name: p.name }))}
-        filters={{ specialtyId, slotStatus, slotSource }}
-        onNavigate={(d) => { setCalView("day"); setDate(d); }}
-        onViewChange={setCalView}
-      />
       <section className="rounded-xl border bg-card p-5 space-y-4">
         <h2 className="text-lg font-semibold">Agenda do dia</h2>
         <div className="flex flex-wrap gap-3">
@@ -1411,8 +1443,9 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
         )}
       </section>
       </>)}
+      </>)}
 
-      {view === "agenda" && (<>
+      {view === "agenda" && agendaTab === "requests" && (<>
       <section ref={requestsSectionRef} className="rounded-xl border bg-card p-5 space-y-4 scroll-mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><CalendarClock /> Solicitações de agendamento</h2>
