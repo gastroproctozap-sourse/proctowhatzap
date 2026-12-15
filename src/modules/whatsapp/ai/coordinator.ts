@@ -217,7 +217,10 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
         logger.warn("Coordinator", "onPatientActivity failed", { error: error instanceof Error ? error.message : String(error) }));
     }
     let receipt=claim.receipt; let sendIndex=0; let uncertain=false;
-    const send:Sender=async payload=>{
+    // opts.auxiliary: payloads complementares (menu interativo) — falha de
+    // envio é logada como FAILED mas nunca marca o chat como humano nem
+    // aborta o turno, pois a resposta principal já foi entregue.
+    const send = (async (payload: unknown, opts?: { auxiliary?: boolean }) => {
       if(uncertain) throw new Error("SEND_REVIEW_REQUIRED");
       if(receipt.decision==="llm" && !(await d.enabled())){receipt.status="disabled";throw new Error("AI_DISABLED_DURING_GENERATION");}
       const outgoingId=scopedId(m.sessionId,m.chat,m.messageId,String(sendIndex++)).replace(/-/g,"").toUpperCase();
@@ -251,6 +254,7 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
       });
       if(dispatch.kind==="blocked"){
         await d.result(outgoingId,"failed");
+        if(opts?.auxiliary) return;
         throw new Error("HUMAN_TOOK_OVER");
       }
       let outcome:SendResult;
@@ -260,7 +264,7 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
       await d.journal.locked(scope,async()=>{
         receipt.status=outcome.kind;
         await d.journal.write(receiptKey,receipt);
-        if(outcome.kind==="unknown"){
+        if(outcome.kind==="unknown" && !opts?.auxiliary){
           const chat=(await d.journal.read<ChatState>(scope)) || {human:false,botIds:[]};
           markHuman(chat);
           await d.journal.write(scope,chat);
@@ -269,11 +273,15 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
       });
       await d.result(outgoingId,outcome.kind);
       if(outcome.kind!=="sent"){
+        if(opts?.auxiliary){
+          logger.warn("Coordinator","Auxiliary send failed; continuing without it",{outgoingId,outcome:outcome.kind});
+          return;
+        }
         uncertain=true;
         throw new Error("SEND_REVIEW_REQUIRED");
       }
       return {key:{id:outgoingId,remoteJid:m.chat,fromMe:true}};
-    };
+    }) as Sender & ((payload: unknown, opts?: { auxiliary?: boolean }) => Promise<unknown>);
     try {
       if(isCommand){
         logger.info("Coordinator", "Processing as command");
@@ -295,7 +303,7 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
           await send({text:welcomeText});
           // Menu interativo da primeira conversa: segunda mensagem com os
           // botões rápidos. Cada send passa pelo journal/antispam/human-check.
-          if(welcomeInteractive) await send(welcomeInteractive);
+          if(welcomeInteractive) await send(welcomeInteractive,{auxiliary:true}).catch(error=>logger.warn("Coordinator","interactive welcome send failed",{error:error instanceof Error?error.message:String(error)}));
         }
         else {
           const enabled = await d.enabled();
@@ -316,7 +324,7 @@ export async function coordinateResponse(m: Incoming, d: ResponseDependencies) {
             // Menu interativo (comando MENU / "Ver opções"): enviado como
             // mensagem separada após a resposta textual.
             const interactive = typeof generated !== "string" ? generated.interactive : undefined;
-            if (interactive) await send(interactive);
+            if (interactive) await send(interactive,{auxiliary:true}).catch(error=>logger.warn("Coordinator","interactive menu send failed",{error:error instanceof Error?error.message:String(error)}));
             // "Sim" à oferta de atendente: a confirmação já foi entregue;
             // agora pausa a automação e registra o encaminhamento uma única
             // vez (replays da mesma mensagem saem como duplicate antes daqui).

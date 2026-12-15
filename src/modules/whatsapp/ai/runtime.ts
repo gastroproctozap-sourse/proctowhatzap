@@ -1,4 +1,5 @@
-import type { WASocket, WAMessage, AnyMessageContent } from "@whiskeysockets/baileys";
+import type { WASocket, WAMessage, AnyMessageContent, WAMessageContent } from "@whiskeysockets/baileys";
+import { generateWAMessageFromContent } from "@whiskeysockets/baileys";
 import { readFile } from "fs/promises";
 import path from "path";
 import { z } from "zod";
@@ -347,6 +348,23 @@ export async function handlePersistedResponse(
         const sendOptions = isolated ? {messageId:outgoingId} : {quoted:msg,messageId:outgoingId};
         let result;
         try {
+          // sendMessage não converte buttonsMessage/listMessage (caem no
+          // caminho de mídia → "Invalid media type"). Conteúdo interativo
+          // vai direto pelo proto: generateWAMessageFromContent + relayMessage.
+          if (payload && typeof payload === "object"
+            && ("buttonsMessage" in payload || "listMessage" in payload || "interactiveMessage" in payload)) {
+            const fullMsg = generateWAMessageFromContent(destinationJid, payload as WAMessageContent, {
+              userJid: sock.user?.id ?? "",
+              messageId: outgoingId,
+              timestamp: new Date(),
+              ...(isolated ? {} : { quoted: msg }),
+            });
+            if (!fullMsg.message) throw new Error("INTERACTIVE_MESSAGE_EMPTY");
+            await sock.relayMessage(destinationJid, fullMsg.message, { messageId: outgoingId });
+            if (fullMsg.key.id === outgoingId) acknowledged.set(outgoingId, fullMsg);
+            logger.info("WhatsAppResponse", "Interactive message sent via Baileys relay", { outgoingId, destinationJid });
+            return fullMsg.key.id ? {kind:"sent",id:fullMsg.key.id} : {kind:"unknown"};
+          }
           result=await sock.sendMessage(destinationJid,payload as AnyMessageContent,sendOptions);
         } catch (mediaError) {
           // Falha no envio de imagem não pode derrubar o atendimento: a
