@@ -680,6 +680,28 @@ async function processAndSaveMessage(
         text = messageContent.buttonsResponseMessage.selectedButtonId
             || messageContent.buttonsResponseMessage.selectedDisplayText
             || "";
+    } else if (messageContent?.interactiveResponseMessage) {
+        // Clique em botão/lista interativa nativa (native_flow): o id
+        // determinístico ("menu:<acao>") volta em paramsJson ou no
+        // singleSelectReply dependendo do cliente.
+        messageType = "TEXT";
+        const reply = messageContent.interactiveResponseMessage;
+        const paramsJson = reply.nativeFlowResponseMessage?.paramsJson;
+        if (paramsJson) {
+            try {
+                const params = JSON.parse(paramsJson) as { id?: unknown };
+                text = typeof params?.id === "string" ? params.id : "";
+            } catch {
+                text = "";
+            }
+        }
+        text = text || reply.body?.text || "";
+    } else if (messageContent?.templateButtonReplyMessage) {
+        // Alguns clientes devolvem o toque de botão neste formato.
+        messageType = "TEXT";
+        text = messageContent.templateButtonReplyMessage.selectedId
+            || messageContent.templateButtonReplyMessage.selectedDisplayText
+            || "";
     }
 
     // Determine effective participant for groups

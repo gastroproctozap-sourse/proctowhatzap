@@ -22,7 +22,7 @@ import {
   emitHumanReferralUpdate,
 } from "@/lib/attendance-socket";
 import type { ReplyConfig } from "./reply-policy";
-import { interactiveMenuPayload } from "@/lib/clinic/interactive-menu";
+import { interactiveMenuPayload, interactiveMenuRelayNodes } from "@/lib/clinic/interactive-menu";
 import {
   assertOperationalMode,
   controlledWhatsAppTestContactJid,
@@ -61,6 +61,27 @@ function clinicLogo(): Promise<Buffer | null> {
     return null;
   })();
   return clinicLogoCache;
+}
+
+// Texto legível de um payload para persistência no histórico do chat.
+// Cobre texto, mídia com legenda e os formatos interativos do menu
+// (viewOnceMessage>interactiveMessage e listMessage clássico).
+function interactivePayloadText(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const p = payload as {
+    text?: unknown;
+    caption?: unknown;
+    viewOnceMessage?: { message?: { interactiveMessage?: { body?: { text?: unknown } } } };
+    interactiveMessage?: { body?: { text?: unknown } };
+    listMessage?: { title?: unknown };
+  };
+  if (typeof p.text === "string") return p.text;
+  if (typeof p.caption === "string") return p.caption;
+  const body = p.viewOnceMessage?.message?.interactiveMessage?.body?.text
+    ?? p.interactiveMessage?.body?.text;
+  if (typeof body === "string") return body;
+  if (typeof p.listMessage?.title === "string") return p.listMessage.title;
+  return null;
 }
 
 const settingsSchema=z.object({enabled:z.boolean().default(false),testOnly:z.boolean().default(false),allowedJids:z.array(z.string()).default([]),humanChats:z.array(z.string()).default([])});
@@ -326,11 +347,7 @@ export async function handlePersistedResponse(
       if (controlledWhatsAppTest && (!payload || typeof payload !== "object" || !("text" in payload) || typeof payload.text !== "string")) {
         throw new Error("TF02_TEST_TEXT_ONLY");
       }
-      const text=payload && typeof payload==="object" && "text" in payload && typeof payload.text==="string" ? payload.text
-        : payload && typeof payload==="object" && "caption" in payload && typeof payload.caption==="string" ? payload.caption
-        : payload && typeof payload==="object" && "buttonsMessage" in payload && payload.buttonsMessage && typeof payload.buttonsMessage==="object" && "contentText" in payload.buttonsMessage && typeof payload.buttonsMessage.contentText==="string" ? payload.buttonsMessage.contentText
-        : payload && typeof payload==="object" && "listMessage" in payload && payload.listMessage && typeof payload.listMessage==="object" && "title" in payload.listMessage && typeof payload.listMessage.title==="string" ? payload.listMessage.title
-        : "[Resposta operacional ou mídia]";
+      const text=interactivePayloadText(payload) ?? "[Resposta operacional ou mídia]";
       await deps.upsertOutgoing(session.id,stored.remoteJid,outgoingId,text);
     },
     send:async(payload,outgoingId)=>{
@@ -352,7 +369,7 @@ export async function handlePersistedResponse(
           // caminho de mídia → "Invalid media type"). Conteúdo interativo
           // vai direto pelo proto: generateWAMessageFromContent + relayMessage.
           if (payload && typeof payload === "object"
-            && ("buttonsMessage" in payload || "listMessage" in payload || "interactiveMessage" in payload)) {
+            && ("viewOnceMessage" in payload || "interactiveMessage" in payload || "listMessage" in payload)) {
             const fullMsg = generateWAMessageFromContent(destinationJid, payload as WAMessageContent, {
               userJid: sock.user?.id ?? "",
               messageId: outgoingId,
@@ -360,7 +377,13 @@ export async function handlePersistedResponse(
               ...(isolated ? {} : { quoted: msg }),
             });
             if (!fullMsg.message) throw new Error("INTERACTIVE_MESSAGE_EMPTY");
-            await sock.relayMessage(destinationJid, fullMsg.message, { messageId: outgoingId });
+            // WhatsApp exige nós wrapper (biz/interactive/native_flow/bot
+            // para botões; biz/list para listas) ou descarta a mensagem
+            // silenciosamente — o relay retornar "sent" não garante exibição.
+            await sock.relayMessage(destinationJid, fullMsg.message, {
+              messageId: outgoingId,
+              additionalNodes: interactiveMenuRelayNodes(payload as WAMessageContent, destinationJid),
+            });
             if (fullMsg.key.id === outgoingId) acknowledged.set(outgoingId, fullMsg);
             logger.info("WhatsAppResponse", "Interactive message sent via Baileys relay", { outgoingId, destinationJid });
             return fullMsg.key.id ? {kind:"sent",id:fullMsg.key.id} : {kind:"unknown"};

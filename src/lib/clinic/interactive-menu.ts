@@ -1,10 +1,21 @@
-import type { WAMessageContent } from "@whiskeysockets/baileys";
+import { proto } from "@whiskeysockets/baileys";
+import type { BinaryNode, WAMessageContent } from "@whiskeysockets/baileys";
 
 // Menu inicial interativo do WhatsApp — camada de apresentação sobre o
 // roteador existente. Os identificadores são determinísticos e trafegam
 // como texto ("menu:<acao>") desde o clique até o attend, que os traduz
 // para os mesmos caminhos dos fluxos atuais. Nenhuma regra de negócio
 // vive aqui.
+//
+// Formatos que o WhatsApp renderiza de verdade (verificado contra o
+// comportamento do cliente oficial):
+// - Botões: interactiveMessage native_flow (quick_reply) embrulhado em
+//   viewOnceMessage com messageContextInfo DENTRO do wrapper — um
+//   buttonsMessage legado é descartado silenciosamente pelo cliente.
+// - Lista: listMessage clássico (proto) com o nó biz->list no relay —
+//   compatível com iOS e Android.
+// Ambos exigem nós binários adicionais no relayMessage (interactiveMenuRelayNodes),
+// senão o WhatsApp aceita o envio mas não exibe a mensagem.
 
 export const INTERACTIVE_MENU_ACTIONS = {
   consultations: "menu:consultations",
@@ -32,46 +43,57 @@ export const MENU_KNOWLEDGE_QUERIES: Record<string, string> = {
   [INTERACTIVE_MENU_ACTIONS.knowledgeConvenios]: "quais convênios e valores a clínica trabalha?",
 };
 
-const BUTTON_REPLY = 1; // ButtonsMessage.Button.Type.RESPONSE
+const MENU_BODY = "Como posso ajudar você hoje? Toque em uma opção ou escreva sua dúvida.";
+const MENU_FOOTER = "Procto Gastro — assistente virtual";
+
+function quickReplyButton(id: string, displayText: string) {
+  return {
+    name: "quick_reply",
+    buttonParamsJson: JSON.stringify({ display_text: displayText, id }),
+  };
+}
 
 // Botões rápidos (máx. 3): duas ações diretas + "Ver opções" que abre a
-// lista completa. O texto de apoio repete as opções numeradas do menu
-// textual para clientes que não renderizam interativos.
+// lista completa. Enviado como interactiveMessage native_flow dentro de
+// viewOnceMessage — o formato que o cliente oficial usa e renderiza.
 export function buildMainMenuButtonsMessage(): WAMessageContent {
   return {
-    buttonsMessage: {
-      contentText: "Como posso ajudar você hoje? Toque em uma opção ou escreva sua dúvida.",
-      footerText: "Procto Gastro — assistente virtual",
-      buttons: [
-        {
-          buttonId: INTERACTIVE_MENU_ACTIONS.consultations,
-          buttonText: { displayText: "Agendar consulta" },
-          type: BUTTON_REPLY,
+    viewOnceMessage: {
+      message: {
+        messageContextInfo: {
+          deviceListMetadata: {},
+          deviceListMetadataVersion: 2,
         },
-        {
-          buttonId: INTERACTIVE_MENU_ACTIONS.exams,
-          buttonText: { displayText: "Exames e preparos" },
-          type: BUTTON_REPLY,
-        },
-        {
-          buttonId: INTERACTIVE_MENU_ACTIONS.more,
-          buttonText: { displayText: "Ver opções" },
-          type: BUTTON_REPLY,
-        },
-      ],
+        interactiveMessage: proto.Message.InteractiveMessage.create({
+          header: proto.Message.InteractiveMessage.Header.create({
+            hasMediaAttachment: false,
+          }),
+          body: proto.Message.InteractiveMessage.Body.create({ text: MENU_BODY }),
+          footer: proto.Message.InteractiveMessage.Footer.create({ text: MENU_FOOTER }),
+          nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
+            buttons: [
+              quickReplyButton(INTERACTIVE_MENU_ACTIONS.consultations, "Agendar consulta"),
+              quickReplyButton(INTERACTIVE_MENU_ACTIONS.exams, "Exames e preparos"),
+              quickReplyButton(INTERACTIVE_MENU_ACTIONS.more, "Ver opções"),
+            ],
+          }),
+        }),
+      },
     },
   };
 }
 
 // Lista completa (6 opções) exibida após o clique em "Ver opções".
+// ListMessage clássico: renderiza em iOS e Android; o toque retorna o
+// rowId em listResponseMessage.singleSelectReply.selectedRowId.
 export function buildMainMenuListMessage(): WAMessageContent {
   return {
-    listMessage: {
+    listMessage: proto.Message.ListMessage.create({
       title: "Menu principal",
       description: "Toque em uma opção ou escreva sua dúvida.",
       buttonText: "Ver opções",
       footerText: "Ou escreva livremente — também respondo dúvidas.",
-      listType: 1, // ListMessage.ListType.SINGLE_SELECT
+      listType: proto.Message.ListMessage.ListType.SINGLE_SELECT,
       sections: [
         {
           title: "Atendimento",
@@ -85,10 +107,54 @@ export function buildMainMenuListMessage(): WAMessageContent {
           ],
         },
       ],
-    },
+    }),
   };
 }
 
 export function interactiveMenuPayload(kind: InteractiveMenuKind): WAMessageContent {
   return kind === "list" ? buildMainMenuListMessage() : buildMainMenuButtonsMessage();
+}
+
+// Nós binários que o WhatsApp exige em volta de mensagens interativas.
+// Sem eles o relay aceita o envio (retorna "sent") mas o cliente
+// descarta a mensagem silenciosamente — foi o que aconteceu em produção.
+// Referência: formato emitido pelo cliente oficial (biz/interactive/
+// native_flow + bot em conversas privadas; biz/list para listas).
+export function interactiveMenuRelayNodes(
+  payload: WAMessageContent,
+  jid: string,
+): BinaryNode[] | undefined {
+  if (payload?.listMessage) {
+    return [
+      {
+        tag: "biz",
+        attrs: {},
+        content: [{ tag: "list", attrs: { type: "product_list", v: "2" } }],
+      },
+    ];
+  }
+  const isInteractive = Boolean(
+    payload?.viewOnceMessage || payload?.interactiveMessage,
+  );
+  if (!isInteractive) return undefined;
+  const nodes: BinaryNode[] = [
+    {
+      tag: "biz",
+      attrs: {},
+      content: [
+        {
+          tag: "interactive",
+          attrs: { type: "native_flow", v: "1" },
+          content: [
+            { tag: "native_flow", attrs: { v: "9", name: "mixed" } },
+          ],
+        },
+      ],
+    },
+  ];
+  // Conversas privadas recebem o nó bot (selo de IA); grupos não.
+  if (!jid.endsWith("@g.us")) {
+    nodes.push({ tag: "bot", attrs: { biz_bot: "1" } });
+  }
+  return nodes;
 }

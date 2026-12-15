@@ -6,6 +6,7 @@ import {
   buildMainMenuButtonsMessage,
   buildMainMenuListMessage,
   interactiveMenuPayload,
+  interactiveMenuRelayNodes,
   parseInteractiveMenuAction,
 } from "../../src/lib/clinic/interactive-menu";
 import { attend, attendanceDependencies } from "../../src/lib/llm/attend";
@@ -76,16 +77,27 @@ const consultationsState = (): ConversationFlowState => ({
 let seq = 0;
 const nextRequest = () => `req-menu-${++seq}`;
 
-test("builder de botões: 3 botões rápidos com ids determinísticos", () => {
+test("builder de botões: 3 quick_reply nativos com ids determinísticos", () => {
   const payload = buildMainMenuButtonsMessage();
-  const buttons = payload.buttonsMessage?.buttons ?? [];
+  // Formato que o WhatsApp renderiza: interactiveMessage native_flow
+  // dentro de viewOnceMessage com messageContextInfo no wrapper interno.
+  const inner = payload.viewOnceMessage?.message as {
+    messageContextInfo?: unknown;
+    interactiveMessage?: {
+      body?: { text?: string | null } | null;
+      nativeFlowMessage?: { buttons?: Array<{ name?: string | null; buttonParamsJson?: string | null }> | null } | null;
+    } | null;
+  } | undefined;
+  assert.ok(inner?.messageContextInfo, "messageContextInfo deve estar dentro do wrapper");
+  const buttons = inner?.interactiveMessage?.nativeFlowMessage?.buttons ?? [];
   assert.equal(buttons.length, 3);
   assert.deepEqual(
-    buttons.map(b => b.buttonId),
+    buttons.map(b => JSON.parse(b.buttonParamsJson ?? "{}").id),
     [INTERACTIVE_MENU_ACTIONS.consultations, INTERACTIVE_MENU_ACTIONS.exams, INTERACTIVE_MENU_ACTIONS.more],
   );
-  assert.ok(buttons.every(b => b.type === 1)); // RESPONSE
-  assert.equal(buttons[2].buttonText?.displayText, "Ver opções");
+  assert.ok(buttons.every(b => b.name === "quick_reply"));
+  assert.equal(JSON.parse(buttons[2].buttonParamsJson ?? "{}").display_text, "Ver opções");
+  assert.equal(inner?.interactiveMessage?.body?.text, "Como posso ajudar você hoje? Toque em uma opção ou escreva sua dúvida.");
 });
 
 test("builder de lista: 6 opções cobrindo todos os atendimentos", () => {
@@ -107,8 +119,32 @@ test("builder de lista: 6 opções cobrindo todos os atendimentos", () => {
 });
 
 test("interactiveMenuPayload despacha buttons/list", () => {
-  assert.ok(interactiveMenuPayload("buttons").buttonsMessage);
+  assert.ok(interactiveMenuPayload("buttons").viewOnceMessage);
   assert.ok(interactiveMenuPayload("list").listMessage);
+});
+
+test("interactiveMenuRelayNodes: lista leva biz/list; botões levam biz/interactive+bot", () => {
+  const listNodes = interactiveMenuRelayNodes(buildMainMenuListMessage(), "5591999999999@s.whatsapp.net");
+  assert.equal(listNodes?.length, 1);
+  assert.equal(listNodes?.[0].tag, "biz");
+  const listChild = Array.isArray(listNodes?.[0].content) ? listNodes[0].content[0] : undefined;
+  assert.equal(listChild?.tag, "list");
+
+  const jid = "5591999999999@s.whatsapp.net";
+  const btnNodes = interactiveMenuRelayNodes(buildMainMenuButtonsMessage(), jid);
+  assert.equal(btnNodes?.[0].tag, "biz");
+  const bizContent = Array.isArray(btnNodes?.[0].content) ? btnNodes[0].content : [];
+  const interactive = bizContent[0];
+  assert.equal(interactive?.tag, "interactive");
+  assert.equal(interactive?.attrs?.type, "native_flow");
+  const interactiveContent = Array.isArray(interactive?.content) ? interactive.content : [];
+  assert.equal(interactiveContent[0]?.tag, "native_flow");
+  // Conversa privada recebe o nó bot; grupo não.
+  assert.equal(btnNodes?.[1]?.tag, "bot");
+  const groupNodes = interactiveMenuRelayNodes(buildMainMenuButtonsMessage(), "120363000@g.us");
+  assert.equal(groupNodes?.length, 1);
+  // Payload não interativo não recebe nós.
+  assert.equal(interactiveMenuRelayNodes({ text: "oi" }, jid), undefined);
 });
 
 test("parseInteractiveMenuAction aceita só tokens menu:", () => {
