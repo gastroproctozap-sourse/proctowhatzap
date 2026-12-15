@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { RefreshCw, Search, CalendarClock, CalendarDays, CheckCircle2, Clock, XCircle, AlertTriangle, MessageCircle, Inbox } from "lucide-react";
+import { RefreshCw, Search, CalendarClock, CalendarDays, CalendarRange, CheckCircle2, Clock, XCircle, AlertTriangle, MessageCircle, Inbox, Settings, Link2, Activity, type LucideIcon } from "lucide-react";
 import { useSession } from "@/components/dashboard/session-provider";
 import { chatJidToPath } from "@/lib/chat-jid-path";
 import { AgendaCalendar, type CalMonthDay, type CalSlot, type CalView } from "./agenda-calendar";
@@ -289,6 +289,48 @@ const modalityLabel = (r: { modality: string; convenio_name?: string | null }) =
 const consultationTypeLabel = (t: string | null) =>
   t === "RETORNO" ? "Retorno" : t === "PRIMEIRA" ? "Primeira consulta" : "—";
 
+// Barra de abas horizontal compartilhada pelas seções da agenda e das
+// configurações — mesmo padrão visual: ativa destacada por border-primary,
+// rolagem horizontal em telas estreitas, troca instantânea via estado.
+function SectionTabs({ tabs, active, onChange, ariaLabel }: {
+  tabs: ReadonlyArray<{ id: string; label: string; icon: LucideIcon }>;
+  active: string;
+  onChange: (id: string) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <div className="flex gap-1 overflow-x-auto border-b" role="tablist" aria-label={ariaLabel}>
+      {tabs.map(t => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={active === t.id}
+          onClick={() => onChange(t.id)}
+          className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors ${active === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+        >
+          <t.icon className="h-4 w-4" />
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type SettingsTabId = "catalog" | "links" | "schedule" | "sync";
+const SETTINGS_TABS: ReadonlyArray<{ id: SettingsTabId; label: string; icon: LucideIcon }> = [
+  { id: "catalog", label: "Cadastros e configurações", icon: Settings },
+  { id: "links", label: "Vínculo médico × especialidade", icon: Link2 },
+  { id: "schedule", label: "Programação semanal e agenda gerada", icon: CalendarRange },
+  { id: "sync", label: "Estado da sincronização", icon: Activity },
+];
+
+const AGENDA_TABS: ReadonlyArray<{ id: "calendar" | "day" | "requests"; label: string; icon: LucideIcon }> = [
+  { id: "calendar", label: "Calendário da agenda", icon: CalendarDays },
+  { id: "day", label: "Agenda do dia", icon: CalendarClock },
+  { id: "requests", label: "Solicitações de agendamento", icon: Inbox },
+];
+
 async function api<T>(url: string): Promise<T> {
   const response = await fetch(url, { cache: "no-store" });
   const result = await response.json();
@@ -327,6 +369,9 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
   // Abas da agenda: apenas organização visual — todo o estado (data,
   // filtros, seleções) permanece no componente e sobrevive à troca.
   const [agendaTab, setAgendaTab] = useState<"calendar" | "day" | "requests">("calendar");
+  // Abas de Configurações de agendas — mesma ideia: só organização
+  // visual, todo o estado permanece no componente.
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>("catalog");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expandedRequest, setExpandedRequest] = useState<string | null>(null);
@@ -358,14 +403,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
   // tipo — a tabela de especialidades abaixo passa a usar esta fonte
   // para refletir ativação/desativação imediatamente.
   const [adminCatalog, setAdminCatalog] = useState<{ procedures: CatalogItem[]; professionals: CatalogItem[]; specialties: CatalogItem[] }>({ procedures: [], professionals: [], specialties: [] });
-  const [editingItem, setEditingItem] = useState<{ id: string; kind: string; name: string; modality: string; modalityConsulta: string; modalityExame: string; synonyms: string } | null>(null);
   const [detailsItemId, setDetailsItemId] = useState<string | null>(null);
-  // O painel de edição fica no topo da seção — rola até ele para que
-  // "Editar" nas tabelas inferiores (médicos, especialidades) seja
-  // visível sem o usuário precisar procurar.
-  useEffect(() => {
-    if (editingItem) document.getElementById("catalog-edit-panel")?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [editingItem]);
   // Vínculos médico × especialidade (somente profissionais XCLINIC reais)
   const [profSpecLinks, setProfSpecLinks] = useState<CatalogItem[]>([]);
   const [linkForm, setLinkForm] = useState({ professionalId: "", specialtyId: "", padrao: false });
@@ -551,7 +589,6 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || "Não foi possível atualizar o item.");
       setAgendaMessage(okMsg);
-      setEditingItem(null);
       await Promise.all([loadAdminCatalog(), load()]);
     } catch (e) {
       setAgendaMessage((e as Error).message);
@@ -564,42 +601,6 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
     const next = item.active === false;
     void patchCatalogItem({ id: item.id, active: next }, next ? "Item ativado." : "Item desativado — a IA deixará de ofertá-lo.");
   }, [patchCatalogItem]);
-
-  const startEditItem = useCallback((item: CatalogItem) => {
-    setAgendaMessage("");
-    setDetailsItemId(null);
-    const attrs = item.attributes ?? {};
-    const legacy = (attrs.modalidade as string) ?? "";
-    setEditingItem({
-      id: item.id,
-      kind: item.kind,
-      name: item.name,
-      modality: legacy,
-      // Médico: mostra a modalidade efetiva por contexto (chave
-      // específica ?? legado) para o atendente ver o que vale hoje.
-      modalityConsulta: (attrs.modalidade_consulta as string) ?? legacy,
-      modalityExame: (attrs.modalidade_exame as string) ?? legacy,
-      synonyms: Array.isArray(attrs.synonyms) ? (attrs.synonyms as string[]).join(", ") : "",
-    });
-  }, []);
-
-  const saveItemEdit = useCallback(() => {
-    if (!editingItem) return;
-    const body: Record<string, unknown> = { id: editingItem.id };
-    if (editingItem.kind === "PROFESSIONAL") {
-      // Médico: modalidade por contexto — consulta e exame são
-      // independentes (ex.: consulta particular + exame convênio).
-      body.modalityConsulta = editingItem.modalityConsulta || null;
-      body.modalityExame = editingItem.modalityExame || null;
-    } else {
-      body.modality = editingItem.modality || null;
-      body.name = editingItem.name.trim();
-      if (editingItem.kind === "PROCEDURE") {
-        body.synonyms = editingItem.synonyms.split(",").map(s => s.trim()).filter(Boolean);
-      }
-    }
-    void patchCatalogItem(body, "Item atualizado.");
-  }, [editingItem, patchCatalogItem]);
 
   const deleteCatalogEntry = useCallback(async (item: CatalogItem) => {
     const origem = item.source === "XCLINIC" ? "sincronizado do XClinic" : item.source === "XCLINIC_DEMO" ? "DEMO (fixture)" : "cadastro WA_AKG";
@@ -615,7 +616,6 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       const result = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(result.error || "Não foi possível excluir o item.");
       setAgendaMessage(result.suppressed ? "Item desativado e suprimido — o sincronismo não o recriará." : "Item excluído.");
-      setEditingItem(null);
       await Promise.all([loadAdminCatalog(), load()]);
     } catch (e) {
       setAgendaMessage((e as Error).message);
@@ -1148,25 +1148,12 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       {error && <p role="alert" className="rounded-lg border border-red-400 p-3 text-red-600">{error}</p>}
 
       {view === "agenda" && (
-        <div className="flex gap-1 overflow-x-auto border-b" role="tablist" aria-label="Seções da agenda">
-          {([
-            { id: "calendar", label: "Calendário da agenda", icon: CalendarDays },
-            { id: "day", label: "Agenda do dia", icon: CalendarClock },
-            { id: "requests", label: "Solicitações de agendamento", icon: Inbox },
-          ] as const).map(t => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={agendaTab === t.id}
-              onClick={() => setAgendaTab(t.id)}
-              className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors ${agendaTab === t.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-            >
-              <t.icon className="h-4 w-4" />
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <SectionTabs
+          ariaLabel="Seções da agenda"
+          tabs={AGENDA_TABS}
+          active={agendaTab}
+          onChange={id => setAgendaTab(id as typeof agendaTab)}
+        />
       )}
 
       {view === "agenda" && (<>
@@ -1710,9 +1697,13 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       </>)}
 
       {view === "settings" && (<>
-      <div className="space-y-4">
-        <h2 className="text-lg font-semibold">Cadastros e configurações</h2>
-
+      <SectionTabs
+        ariaLabel="Seções de configurações"
+        tabs={SETTINGS_TABS}
+        active={settingsTab}
+        onChange={id => setSettingsTab(id as SettingsTabId)}
+      />
+      {settingsTab === "links" && (<>
       <section className="rounded-xl border bg-card p-5 space-y-4">
         <h2 className="text-lg font-semibold">Vínculo médico × especialidade</h2>
         <p className="text-sm text-muted-foreground">
@@ -1778,9 +1769,11 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
           </div>
         )}
       </section>
+      </>)}
 
+      {settingsTab === "catalog" && (<>
       <section className="rounded-xl border bg-card p-5 space-y-4">
-        <h2 className="text-lg font-semibold">Cadastrar exame/procedimento ou especialidade</h2>
+        <h2 className="text-lg font-semibold">Cadastros e configurações</h2>
         <p className="text-sm text-muted-foreground">
           Médicos não são cadastrados aqui — a identidade oficial vem do cadastro de médicos do XClinic (sincronização). Itens criados aqui são da agenda WA_AKG e não alteram dados do XClinic nem do espelho.
         </p>
@@ -1814,59 +1807,6 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
           )}
           <Button type="submit" size="sm" disabled={agendaBusy || !catalogForm.name.trim()}>Cadastrar</Button>
         </form>
-
-        {editingItem && (
-          <div id="catalog-edit-panel" className="rounded-lg border bg-muted/40 p-3 space-y-2">
-            <p className="text-sm font-medium">
-              Editando {editingItem.kind === "PROCEDURE" ? "exame/procedimento" : editingItem.kind === "PROFESSIONAL" ? "médico" : "especialidade"}
-            </p>
-            <div className="flex flex-wrap items-end gap-2">
-              {editingItem.kind !== "PROFESSIONAL" && (
-                <label className="text-sm flex flex-col flex-1 min-w-48">Nome
-                  <Input value={editingItem.name} onChange={e => setEditingItem(v => v && { ...v, name: e.target.value })} maxLength={120} className="mt-1" />
-                </label>
-              )}
-              {editingItem.kind === "PROFESSIONAL" ? (
-                <>
-                  <label className="text-sm flex flex-col">Modalidade em consultas
-                    <select className={`${selectClass} mt-1`} value={editingItem.modalityConsulta} onChange={e => setEditingItem(v => v && { ...v, modalityConsulta: e.target.value })}>
-                      <option value="">Não configurada</option>
-                      <option value="CONVENIO">Convênio</option>
-                      <option value="PARTICULAR">Particular</option>
-                      <option value="AMBAS">Ambas</option>
-                    </select>
-                  </label>
-                  <label className="text-sm flex flex-col">Modalidade em exames
-                    <select className={`${selectClass} mt-1`} value={editingItem.modalityExame} onChange={e => setEditingItem(v => v && { ...v, modalityExame: e.target.value })}>
-                      <option value="">Não configurada</option>
-                      <option value="CONVENIO">Convênio</option>
-                      <option value="PARTICULAR">Particular</option>
-                      <option value="AMBAS">Ambas</option>
-                    </select>
-                  </label>
-                </>
-              ) : editingItem.kind !== "SPECIALTY" && (
-                <label className="text-sm flex flex-col">Modalidade
-                  <select className={`${selectClass} mt-1`} value={editingItem.modality} onChange={e => setEditingItem(v => v && { ...v, modality: e.target.value })}>
-                    <option value="">Não configurada</option>
-                    <option value="CONVENIO">Convênio</option>
-                    <option value="PARTICULAR">Particular</option>
-                    <option value="AMBAS">Ambas</option>
-                  </select>
-                </label>
-              )}
-              {editingItem.kind === "PROCEDURE" && (
-                <label className="text-sm flex flex-col flex-1 min-w-48">Sinônimos (separados por vírgula)
-                  <Input value={editingItem.synonyms} onChange={e => setEditingItem(v => v && { ...v, synonyms: e.target.value })} maxLength={300} className="mt-1" />
-                </label>
-              )}
-              <Button type="button" size="sm" disabled={agendaBusy || (editingItem.kind !== "PROFESSIONAL" && !editingItem.name.trim())} onClick={saveItemEdit}>Salvar</Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => setEditingItem(null)}>Cancelar</Button>
-            </div>
-            <p className="text-xs text-muted-foreground">Modalidade não configurada faz a IA encaminhar o atendimento à recepção.</p>
-          </div>
-        )}
-
         <div className="space-y-2">
           <h3 className="text-sm font-medium">Exames e procedimentos</h3>
           {adminCatalog.procedures.length === 0 ? (
@@ -1899,7 +1839,6 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
                         <td className="p-2">{p.active === false ? "Inativo" : "Ativo"}</td>
                         <td className="p-2 text-right whitespace-nowrap">
                           <Button type="button" size="sm" variant="outline" className="mr-1" onClick={() => setDetailsItemId(detailsItemId === p.id ? null : p.id)}>Detalhes</Button>
-                          <Button type="button" size="sm" variant="outline" className="mr-1" disabled={agendaBusy} onClick={() => startEditItem(p)}>Editar</Button>
                           <Button type="button" size="sm" variant="outline" className="mr-1" disabled={agendaBusy} onClick={() => toggleCatalogActive(p)}>{p.active === false ? "Ativar" : "Desativar"}</Button>
                           <Button type="button" size="sm" variant="outline" disabled={agendaBusy} onClick={() => void deleteCatalogEntry(p)}>Excluir</Button>
                         </td>
@@ -1954,7 +1893,6 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
                         <td className="p-2">{p.active === false ? "Inativo" : "Ativo"}</td>
                         <td className="p-2 text-right whitespace-nowrap">
                           <Button type="button" size="sm" variant="outline" className="mr-1" onClick={() => setDetailsItemId(detailsItemId === p.id ? null : p.id)}>Detalhes</Button>
-                          <Button type="button" size="sm" variant="outline" className="mr-1" disabled={agendaBusy} onClick={() => startEditItem(p)}>Editar</Button>
                           <Button type="button" size="sm" variant="outline" className="mr-1" disabled={agendaBusy} onClick={() => toggleCatalogActive(p)}>{p.active === false ? "Ativar" : "Desativar"}</Button>
                           <Button type="button" size="sm" variant="outline" disabled={agendaBusy} onClick={() => void deleteCatalogEntry(p)}>Excluir</Button>
                         </td>
@@ -2033,7 +1971,9 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
           </div>
         </div>
       </section>
+      </>)}
 
+      {settingsTab === "schedule" && (<>
       <section className="rounded-xl border bg-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">Programação semanal e agenda gerada</h2>
@@ -2159,8 +2099,8 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
         )}
 
       </section>
-      </div>
-      {data.sync.length > 0 && (
+      </>)}
+      {settingsTab === "sync" && data.sync.length > 0 && (
         <section className="rounded-xl border bg-card p-5 space-y-3">
           <h2 className="text-lg font-semibold">Estado da sincronização</h2>
           <div className="overflow-x-auto">
