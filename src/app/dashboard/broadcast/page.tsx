@@ -241,7 +241,10 @@ export default function BroadcastPage() {
 
             const res = await fetch(`/api/messages/${sessionId}/broadcast`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                    "Content-Type": "application/json",
+                    "Idempotency-Key": crypto.randomUUID(),
+                },
                 body: JSON.stringify({
                     recipients,
                     message,
