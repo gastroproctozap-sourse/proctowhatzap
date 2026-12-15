@@ -1119,22 +1119,27 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold"><CalendarClock /> {view === "settings" ? "Configurações de agendas" : view === "pendencias" ? "Pendências" : "Agenda da clínica"}</h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Base operacional Supabase{lastSync ? ` · última sincronização ${formatDate(lastSync)}` : " · aguardando primeira sincronização"}
-          </p>
+          {view !== "pendencias" && (
+            <p className="text-sm text-muted-foreground mt-1">
+              Base operacional Supabase{lastSync ? ` · última sincronização ${formatDate(lastSync)}` : " · aguardando primeira sincronização"}
+            </p>
+          )}
         </div>
-        <Button variant="outline" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className="mr-2 h-4 w-4" />Atualizar
-        </Button>
+        {view !== "pendencias" && (
+          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className="mr-2 h-4 w-4" />Atualizar
+          </Button>
+        )}
       </header>
 
-      {syncExportFailed && (
+      {view !== "pendencias" && syncExportFailed && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
           SQL Server indisponível — a agenda exibida é o último espelho sincronizado
           {lastSync ? ` em ${formatDate(lastSync)}` : ""}. Novas alterações na origem não estão sendo importadas.
         </div>
       )}
 
+      {view !== "pendencias" && (
       <div className="rounded-xl border border-blue-300 bg-blue-50 p-4 text-sm text-blue-950">
         <strong>Agenda espelhada</strong>
         <p>
@@ -1144,6 +1149,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
           disponível e os horários permanecem sujeitos à confirmação.
         </p>
       </div>
+      )}
 
       {error && <p role="alert" className="rounded-lg border border-red-400 p-3 text-red-600">{error}</p>}
 
