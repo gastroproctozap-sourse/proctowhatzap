@@ -23,6 +23,7 @@ import {
 } from "@/lib/attendance-socket";
 import type { ReplyConfig } from "./reply-policy";
 import { interactiveMenuPayload, interactiveMenuRelayNodes, resolveMenuPresentation } from "@/lib/clinic/interactive-menu";
+import { ensureMenuHint } from "@/lib/clinic/conversation-style";
 import {
   assertOperationalMode,
   controlledWhatsAppTestContactJid,
@@ -343,7 +344,9 @@ export async function handlePersistedResponse(
         handoff,
       });
       const interactive = presentation.interactiveKind ? interactiveMenuPayload(presentation.interactiveKind) : undefined;
-      const replyText = presentation.replyText;
+      // Rodapé padrão ("menu"/"sair") em toda resposta do bot — ponto
+      // único de envio, cobre todos os fluxos sem duplicar.
+      const replyText = ensureMenuHint(presentation.replyText);
       if (presentation.sendLogo) {
         const image = await clinicLogo();
         if (image) return handoff ? { text: replyText, humanHandoff: true, media: { image }, ...(interactive ? { interactive } : {}) } : { text: replyText, media: { image }, ...(interactive ? { interactive } : {}) };

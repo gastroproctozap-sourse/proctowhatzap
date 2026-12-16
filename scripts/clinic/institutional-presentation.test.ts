@@ -91,6 +91,22 @@ test("pergunta direta de preço recebe valor + apresentação institucional", as
   assert.doesNotMatch(r.message.content, /https?:\/\//);
 });
 
+test("ordem da resposta de preço: apresentação → pergunta de continuidade → valor por último", async () => {
+  const { deps } = fakeDeps();
+  const r = await send("conv-p1b", "qual o valor da manometria?", deps);
+  const tagIdx = r.message.content.indexOf(INSTITUTIONAL_PRESENTATION_TAG);
+  const priceIdx = r.message.content.indexOf("R$ 1.650,00");
+  assert.ok(tagIdx > -1 && priceIdx > -1);
+  assert.ok(tagIdx < priceIdx, "apresentação institucional deve vir antes do preço");
+  // A pergunta de continuidade está no fim do bloco institucional.
+  const between = r.message.content.slice(tagIdx, priceIdx);
+  assert.match(between, /prosseguir com o agendamento|mais informa/i);
+  // O valor é a última informação principal — a citação fica junto ao preço.
+  const tail = r.message.content.slice(priceIdx);
+  assert.match(tail, /R\$\s?1\.650,00\s*\[1\]/);
+  assert.ok(!/R\$/.test(r.message.content.slice(priceIdx + 1)), "não pode haver outro preço depois");
+});
+
 test("'tem algum desconto?' também é pergunta de preço", async () => {
   const { deps } = fakeDeps();
   const r = await send("conv-p2", "tem algum desconto?", deps);

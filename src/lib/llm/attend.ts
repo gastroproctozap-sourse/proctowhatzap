@@ -266,7 +266,9 @@ async function knowledgeReply(
   const alreadyPresented = opts.savedMessages.some(m =>
     m.role === "assistant" && m.content.includes(INSTITUTIONAL_PRESENTATION_TAG));
   if (priceQuestion && priceAnswered && !alreadyPresented) {
-    content += `\n\n${INSTITUTIONAL_PRESENTATION}`;
+    // Ordem: apresentação institucional (que já termina com a pergunta de
+    // continuidade) → valor do exame por último, com a citação [n] junto.
+    content = `${INSTITUTIONAL_PRESENTATION}\n\n${content}`;
   }
   content += opts.suffix ?? "";
   const result = await deps.commitTurn(opts.ownerId, opts.conversationId, opts.requestId, opts.expectedVersion, cleanMessage, content, sources);

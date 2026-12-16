@@ -282,6 +282,15 @@ export function withMenuHint(text: string): string {
   return text.includes("️⃣") && !text.includes("para voltar ao início") ? text + MENU_HINT_SUFFIX : text;
 }
 
+// Rodapé padrão de TODA resposta do bot — aplicado uma única vez na
+// camada de envio (runtime), cobrindo fluxos, RAG, erros e comandos sem
+// editar cada template. Não adiciona em texto vazio (ex.: payload só
+// interativo) nem duplica quando a dica já está presente.
+export function ensureMenuHint(text: string): string {
+  if (!text.trim() || text.includes("para voltar ao início")) return text;
+  return text + MENU_HINT_SUFFIX;
+}
+
 // Comandos de navegação: "menu"/"voltar"/"início" retornam ao menu
 // principal de qualquer estágio; "sair"/"encerrar" pedem confirmação.
 // Restringe à mensagem inteira para não capturar respostas de fluxo
