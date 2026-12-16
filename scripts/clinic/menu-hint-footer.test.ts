@@ -78,10 +78,13 @@ const flowKey = (conversationId: string) => `${CLINIC}:${OWNER}:${conversationId
 
 let seq = 0;
 const nextRequest = () => `req-footer-${++seq}`;
-// Simula o funil de envio do runtime: toda resposta passa por ensureMenuHint.
+// Simula o funil de envio do runtime: toda resposta passa por
+// ensureMenuHint, exceto quando o attend marca noMenuHint (despedida,
+// confirmação de saída, mensagens pós-encerramento).
 const send = async (conv: string, message: string, deps: typeof attendanceDependencies) => {
   const r = await attend({ ownerId: OWNER, conversationId: conv, requestId: nextRequest(), message }, deps);
-  return { ...r, sentText: ensureMenuHint(r.message.content) };
+  const suppress = "noMenuHint" in r && r.noMenuHint === true;
+  return { ...r, sentText: suppress ? r.message.content : ensureMenuHint(r.message.content) };
 };
 
 const hasFooter = (text: string) => text.includes(FOOTER);
@@ -96,11 +99,13 @@ test("ensureMenuHint: adiciona, não duplica e ignora vazio", () => {
   assert.equal(ensureMenuHint(once), once);
 });
 
-test("menu principal carrega o rodapé", async () => {
+test("menu principal já traz orientação de navegação (sem rodapé duplicado)", async () => {
   const { deps } = fakeDeps();
   const r = await send("conv-f1", "menu", deps);
-  assert.ok(hasFooter(r.sentText));
-  assert.equal(footerCount(r.sentText), 1);
+  // MAIN_MENU_REPLY já instrui "menu"/"sair" na própria redação — o
+  // ensureMenuHint reconhece e não acrescenta o sufixo padrão de novo.
+  assert.match(r.sentText, /sair.*encerrar/i);
+  assert.equal(footerCount(r.sentText), 0);
 });
 
 test("saudação inicial carrega o rodapé", async () => {
@@ -190,15 +195,25 @@ test("'sair' pede confirmação em qualquer etapa e 'menu' retorna ao início", 
   // sair durante fluxo → confirmação (não erro, não fluxo)
   const r1 = await send(conv, "sair", deps);
   assert.match(r1.sentText, /encerrar/i);
-  assert.ok(hasFooter(r1.sentText));
+  // Confirmação de saída NÃO recebe o rodapé de navegação.
+  assert.equal(hasFooter(r1.sentText), false);
   // "SAIR" maiúsculo também é comando
   assert.ok(isExitCommand("SAIR"));
   assert.ok(isExitCommand("quero sair"));
   assert.ok(!isExitCommand("quero sair da reunião de amanhã"));
-  // menu continua funcionando
+  // menu continua funcionando — e já traz a própria orientação de saída
   const r2 = await send(conv, "menu", deps);
   assert.match(r2.sentText, /Menu principal/i);
-  assert.ok(hasFooter(r2.sentText));
+  assert.match(r2.sentText, /sair.*encerrar/i);
+});
+
+test("despedida final não recebe o rodapé de navegação", async () => {
+  const { deps } = fakeDeps();
+  const conv = "conv-f12";
+  await send(conv, "sair", deps);
+  const r = await send(conv, "1", deps);
+  assert.match(r.sentText, /prazer atender/i);
+  assert.equal(hasFooter(r.sentText), false, "despedida não pode ter rodapé");
 });
 
 test("confirmação de saída limpa o fluxo sem tocar agendamentos", async () => {

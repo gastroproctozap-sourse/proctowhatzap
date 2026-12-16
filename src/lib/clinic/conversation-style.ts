@@ -279,7 +279,7 @@ export const MAIN_MENU_REPLY =
 export const MENU_HINT_SUFFIX =
   "\n\n_(Digite *menu* para voltar ao início ou *sair* para encerrar.)_";
 export function withMenuHint(text: string): string {
-  return text.includes("️⃣") && !text.includes("para voltar ao início") ? text + MENU_HINT_SUFFIX : text;
+  return text.includes("️⃣") && !hasMenuHint(text) ? text + MENU_HINT_SUFFIX : text;
 }
 
 // Rodapé padrão de TODA resposta do bot — aplicado uma única vez na
@@ -287,8 +287,15 @@ export function withMenuHint(text: string): string {
 // editar cada template. Não adiciona em texto vazio (ex.: payload só
 // interativo) nem duplica quando a dica já está presente.
 export function ensureMenuHint(text: string): string {
-  if (!text.trim() || text.includes("para voltar ao início")) return text;
+  if (!text.trim() || hasMenuHint(text)) return text;
   return text + MENU_HINT_SUFFIX;
+}
+
+// Já existe orientação de navegação no texto? Cobre o sufixo padrão e a
+// redação do menu principal ("*menu* para voltar ou *sair* para encerrar").
+function hasMenuHint(text: string): boolean {
+  return text.includes("para voltar ao início")
+    || /\*?sair\*?\s+para\s+encerrar/i.test(text);
 }
 
 // Comandos de navegação: "menu"/"voltar"/"início" retornam ao menu

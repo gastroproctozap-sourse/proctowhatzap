@@ -182,6 +182,9 @@ async function knowledgeReply(
     identity: ReturnType<typeof restoreIdentity>;
     binding: string;
     suffix?: string;
+    // Etapas de identificação/confirmação de agendamento: a apresentação
+    // institucional nunca é inserida nelas, mesmo em pergunta de preço.
+    suppressInstitutional?: boolean;
     strictSources?: boolean;
     noSourceAnswer?: string;
     // Contexto de entidade para recuperação ("o paciente pergunta o preço
@@ -261,16 +264,26 @@ async function knowledgeReply(
   // disponibilidade etc. nunca recebem o bloco. O marcador no título
   // evita repetição: se o assistente já apresentou a clínica nesta
   // conversa, a resposta de preço sai sem o bloco institucional.
-  const priceQuestion = /\b(valor|preco|preço|custam?|quanto|qto|qt|fica|sai|cobra|cobram|parcela|or[cç]amento|desconto|inclu[ií]d[oa]s?|inclui)\b/i.test(expandedMessage);
+  const priceQuestion = /\b(valor|preco|preço|custam?|quanto|qto|qt|fica|sai|cobra|cobram|parcela|or[cç]amento|desconto)\b/i.test(expandedMessage)
+    // "inclui/incluso" só conta como intenção de preço quando junto de um
+    // termo de valor — "o que está incluído no preparo?" não dispara.
+    || (/\b(inclu[ií]d[oa]s?|inclui|incluso)\b/i.test(expandedMessage)
+      && /\b(valor|preco|preço|custa|custo|quanto|fica|cobra|cobra[m]?|parcela|or[cç]amento|desconto)\b/i.test(expandedMessage));
   const priceAnswered = /R\$\s?\d/.test(content);
   const alreadyPresented = opts.savedMessages.some(m =>
     m.role === "assistant" && m.content.includes(INSTITUTIONAL_PRESENTATION_TAG));
-  if (priceQuestion && priceAnswered && !alreadyPresented) {
+  const suffix = opts.suffix ?? "";
+  if (!opts.suppressInstitutional && priceQuestion && priceAnswered && !alreadyPresented) {
     // Ordem: apresentação institucional (que já termina com a pergunta de
-    // continuidade) → valor do exame por último, com a citação [n] junto.
-    content = `${INSTITUTIONAL_PRESENTATION}\n\n${content}`;
+    // continuidade) → sufixo auxiliar → valor do exame por último, com a
+    // citação [n] junto. O lembrete de fluxo não pode ficar depois do
+    // preço — ele antecede o valor para o preço continuar sendo a última
+    // informação principal.
+    const mid = suffix.trim();
+    content = `${INSTITUTIONAL_PRESENTATION}\n\n${mid ? `${mid}\n\n` : ""}${content}`;
+  } else {
+    content += suffix;
   }
-  content += opts.suffix ?? "";
   const result = await deps.commitTurn(opts.ownerId, opts.conversationId, opts.requestId, opts.expectedVersion, cleanMessage, content, sources);
   return { ...result, identification: opts.identity ? publicIdentity(opts.identity) : null, userDisplay: cleanMessage };
 }
@@ -332,6 +345,15 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
   const flowKey = `${deps.clinicId()}:${ownerId}:${conversationId}`;
   const hintsKey = `${flowKey}:hints`;
   let currentFlowState = await flowStates.get(flowKey);
+  // Apresentação institucional após preço: suprimida durante etapas de
+  // identificação do paciente e confirmação de agendamento — a resposta
+  // de preço continua normal, só o bloco institucional não entra.
+  const patientStage = currentFlowState?.data?.patientStage;
+  const institutionalSuppressed = currentFlowState?.activeFlow != null && (
+    currentFlowState.data?.awaitingPatientData === true
+    || patientStage === "name" || patientStage === "cpf" || patientStage === "verify"
+    || patientStage === "documents" || patientStage === "confirm"
+  );
   // Encerra definitivamente o estado do fluxo (estado principal + dicas
   // guardadas) — usado em todo caminho de handoff para que uma conversa
   // transferida à recepção nunca seja retomada como se nada tivesse
@@ -430,7 +452,7 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), replyText, []);
     // Saudação sempre reapresenta o menu interativo (o texto é suprimido
     // no envio — o card é a mensagem visível). Despedida não muda.
-    return { conversationId, message: { role: "assistant" as const, content: replyText }, sources: [], identification: null, userDisplay: message, ...(socialIntent === "greeting" ? { interactiveMenu: "buttons" as const } : {}) };
+    return { conversationId, message: { role: "assistant" as const, content: replyText }, sources: [], identification: null, userDisplay: message, ...(socialIntent === "greeting" ? { interactiveMenu: "buttons" as const } : {}), ...(socialIntent === "farewell" ? { noMenuHint: true as const } : {}) };
   }
 
   // Resposta à oferta de continuidade ("Posso ajudar com mais alguma coisa?"):
@@ -472,7 +494,7 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
       const replyText = verdict === "accept" ? FAREWELL_REPLY : EXIT_DECLINE_REPLY;
       if (verdict === "accept") await clearFlowState();
       await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), replyText, []);
-      return { conversationId, message: { role: "assistant" as const, content: replyText }, sources: [], identification: null, userDisplay: message };
+      return { conversationId, message: { role: "assistant" as const, content: replyText }, sources: [], identification: null, userDisplay: message, ...(verdict === "accept" ? { noMenuHint: true as const } : {}) };
     }
   }
   if (isMenuBackCommand(message)) {
@@ -520,8 +542,13 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     ? { id: interactiveFlowId as "exams" | "consultations" | "procedures", name: interactiveFlowId === "exams" ? "Exames" : interactiveFlowId === "procedures" ? "Procedimentos" : "Consultas", via: "menu" as const }
     : null;
   if (isExitCommand(message) || (!currentFlowState?.activeFlow && /^\s*5\s*[!.]*$/.test(message))) {
-    await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), EXIT_CONFIRM_REPLY, []);
-    return { conversationId, message: { role: "assistant" as const, content: EXIT_CONFIRM_REPLY }, sources: [], identification: null, userDisplay: message };
+    // Conversa já encerrada (última resposta foi a despedida): um novo
+    // "sair" recebe a despedida direto — a confirmação não é reaberta e
+    // o ciclo confirmar→despedir→confirmar não se repete.
+    const alreadyEnded = lastAssistant?.content === FAREWELL_REPLY;
+    const replyText = alreadyEnded ? FAREWELL_REPLY : EXIT_CONFIRM_REPLY;
+    await deps.commitTurn(ownerId, conversationId, requestId, saved.conversation?.version || 0, redactPersonalData(message), replyText, []);
+    return { conversationId, message: { role: "assistant" as const, content: replyText }, sources: [], identification: null, userDisplay: message, noMenuHint: true as const };
   }
 
   if (lastAssistant?.content?.includes(CONTINUE_OFFER)) {
@@ -795,6 +822,7 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
         strictSources: true,
         noSourceAnswer: SIDE_QUESTION_NO_SOURCE,
         suffix: sideSuffix,
+        suppressInstitutional: institutionalSuppressed,
         entityContext: effectiveEntityCtx ?? undefined,
         standalone: institutionalInfo || explicitEntity,
       });
@@ -875,6 +903,7 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
       expectedVersion: saved.conversation?.version || 0,
       message, savedMessages: saved.messages, identity: compoundIdentity, binding,
       suffix: compoundSuffix,
+      suppressInstitutional: institutionalSuppressed,
       entityContext: effectiveEntityCtx ?? undefined,
       standalone: institutionalInfo || explicitEntity,
     });
@@ -1045,6 +1074,7 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     message, savedMessages: saved.messages, identity, binding,
     entityContext: effectiveEntityCtx ?? undefined,
     standalone: institutionalInfo || explicitEntity,
+    suppressInstitutional: institutionalSuppressed,
   });
 }
 

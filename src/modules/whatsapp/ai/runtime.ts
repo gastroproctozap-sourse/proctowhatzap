@@ -345,8 +345,11 @@ export async function handlePersistedResponse(
       });
       const interactive = presentation.interactiveKind ? interactiveMenuPayload(presentation.interactiveKind) : undefined;
       // Rodapé padrão ("menu"/"sair") em toda resposta do bot — ponto
-      // único de envio, cobre todos os fluxos sem duplicar.
-      const replyText = ensureMenuHint(presentation.replyText);
+      // único de envio, cobre todos os fluxos sem duplicar. Despedidas,
+      // confirmação de saída e mensagens pós-encerramento não recebem
+      // o rodapé (noMenuHint vem do attend).
+      const suppressHint = "noMenuHint" in outcome && outcome.noMenuHint === true;
+      const replyText = suppressHint ? presentation.replyText : ensureMenuHint(presentation.replyText);
       if (presentation.sendLogo) {
         const image = await clinicLogo();
         if (image) return handoff ? { text: replyText, humanHandoff: true, media: { image }, ...(interactive ? { interactive } : {}) } : { text: replyText, media: { image }, ...(interactive ? { interactive } : {}) };

@@ -43,6 +43,7 @@ export const safeTestGroups = {
     "scripts/clinic/exam-pagination.test.ts",
     "scripts/clinic/institutional-presentation.test.ts",
     "scripts/clinic/menu-hint-footer.test.ts",
+    "scripts/clinic/exit-command-loop.test.ts",
     "scripts/clinic/catalog-modality.test.ts",
     "scripts/clinic/sync-plan.test.ts",
     "scripts/clinic/confirmation-service.test.ts",
