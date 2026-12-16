@@ -55,12 +55,13 @@ function fakeDeps() {
     generateClinicReply: async (_ctx: unknown, _f: unknown, _s: unknown, opts?: { question?: string }) => {
       const q = (opts?.question ?? "").toLowerCase();
       const priceish = /valor|preco|preço|custa|desconto|inclui|quanto/.test(q);
+      if (!priceish) return { message: { role: "assistant" as const, content: "O preparo exige jejum de 8 horas [1]." } };
       return {
         message: {
           role: "assistant" as const,
-          content: priceish
-            ? "O valor da Manometria Anorretal é R$ 1.650,00 [1]."
-            : "O preparo exige jejum de 8 horas [1].",
+          content: q.includes("colonoscopia")
+            ? "O valor da Colonoscopia é R$ 2.100,00 [1]."
+            : "O valor da Manometria Anorretal é R$ 1.650,00 [1].",
         },
       };
     },
@@ -136,13 +137,22 @@ test("pergunta de disponibilidade NÃO recebe a apresentação", async () => {
   assert.equal(countTag(r.message.content), 0);
 });
 
-test("não repete a apresentação na mesma conversa", async () => {
+test("não repete a apresentação para o MESMO preço na mesma conversa", async () => {
   const { deps } = fakeDeps();
   const r1 = await send("conv-p6", "quanto custa a manometria?", deps);
   assert.equal(countTag(r1.message.content), 1);
-  const r2 = await send("conv-p6", "e a colonoscopia, quanto custa?", deps);
+  const r2 = await send("conv-p6", "e a manometria, quanto fica?", deps);
+  assert.match(r2.message.content, /R\$\s?1\.650,00/);
+  assert.equal(countTag(r2.message.content), 0, "mesmo valor já apresentado não repete o bloco");
+});
+
+test("preço de item DIFERENTE exibe a apresentação novamente", async () => {
+  const { deps } = fakeDeps();
+  const conv = "conv-p6b";
+  await send(conv, "quanto custa a manometria?", deps);
+  const r2 = await send(conv, "e a colonoscopia, quanto custa?", deps);
   assert.match(r2.message.content, /R\$\s?2\.100,00/);
-  assert.equal(countTag(r2.message.content), 0, "segunda resposta de preço não repete o bloco");
+  assert.equal(countTag(r2.message.content), 1, "valor diferente é uma apresentação nova");
 });
 
 test("continuidade: pergunta de preço durante fluxo de exames preserva o estado", async () => {

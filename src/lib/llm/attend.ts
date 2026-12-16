@@ -270,8 +270,18 @@ async function knowledgeReply(
     || (/\b(inclu[ií]d[oa]s?|inclui|incluso)\b/i.test(expandedMessage)
       && /\b(valor|preco|preço|custa|custo|quanto|fica|cobra|cobra[m]?|parcela|or[cç]amento|desconto)\b/i.test(expandedMessage));
   const priceAnswered = /R\$\s?\d/.test(content);
-  const alreadyPresented = opts.savedMessages.some(m =>
-    m.role === "assistant" && m.content.includes(INSTITUTIONAL_PRESENTATION_TAG));
+  // Supressão por preço, não por conversa: a apresentação só é omitida
+  // quando uma resposta anterior JÁ apresentou o mesmo valor em R$.
+  // Perguntar o preço de outro exame/consulta exibe o bloco de novo —
+  // "uma apresentação por conversa" significava não repetir a mesma
+  // resposta de preço, não banir o bloco pelo resto do histórico.
+  const priceAmounts = (content.match(/R\$\s?[\d][\d.,]*/g) ?? [])
+    .map(a => a.replace(/^R\$\s?/, ""));
+  const alreadyPresented = opts.savedMessages.some(m => {
+    if (m.role !== "assistant" || !m.content.includes(INSTITUTIONAL_PRESENTATION_TAG)) return false;
+    if (!priceAmounts.length) return true;
+    return priceAmounts.some(amount => m.content.includes(amount));
+  });
   const suffix = opts.suffix ?? "";
   if (!opts.suppressInstitutional && priceQuestion && priceAnswered && !alreadyPresented) {
     // Ordem: apresentação institucional (que já termina com a pergunta de
