@@ -5,11 +5,11 @@ import { retrieveKnowledge, selectRelevantKnowledge, directPriceAnswer, directKn
 import { generateClinicReply } from "./service";
 import { encodeIdentity, identificationTurn, protectedContext, publicIdentity, redactIdentityValues, redactPersonalData, restoreIdentity, visibleContent } from "../clinic/identification";
 import { logger } from "../logger";
-import { detectMenuOption, detectSchedulingIntent, handleMenuOption, handleContinuationMessage, messageMentionsConvenio, type ConversationFlowState } from "../clinic/menu-router";
+import { detectMenuOption, detectSchedulingIntent, handleMenuOption, handleContinuationMessage, isGenericScheduleAck, messageMentionsConvenio, type ConversationFlowState } from "../clinic/menu-router";
 import { getFlowStateStore, type FlowStateStore } from "../clinic/flow-state-store";
 import { defaultConsultationDeps, identificationAvailability } from "../clinic/consultation-agenda";
 import type { ClinicAttendOps } from "../clinic/menu-router";
-import { listExamCatalog, matchExamProcedure, defaultExamAgendaOps, type ExamAgendaOps } from "../clinic/exam-agenda";
+import { listExamCatalog, matchExamProcedureOptions, isPureExamNameAnswer, defaultExamAgendaOps, type ExamAgendaOps, type ExamProcedureOption } from "../clinic/exam-agenda";
 import { detectSocialIntent, GREETING_REPLY, FAREWELL_REPLY, isSideQuestion, isInformationalIntent, isCompoundQuestionWithScheduling, isCompoundKnowledgeQuestion, isScheduleChangeRequest, SCHEDULE_OFFER_SUFFIX, NEXT_NEED_REPLY, SCHEDULE_CHANGE_REPLY, CONTINUE_OFFER, expandAbbreviations, SIDE_QUESTION_NO_SOURCE, SIDE_QUESTION_FLOW_REMINDER, isHumanHandoffOffer, isHumanHandoffAccept, isHumanHandoffDecline, HUMAN_ACCEPT_REPLY, HUMAN_DECLINE_REPLY, SCHEDULE_OFFER_TAG, isScheduleOfferAccept, isScheduleOfferDecline, SCHEDULE_OFFER_DECLINE_REPLY, isMenuBackCommand, isExitCommand, exitConfirmVerdict, EXIT_CONFIRM_TAG, EXIT_CONFIRM_REPLY, EXIT_DECLINE_REPLY, MAIN_MENU_REPLY, MENU_OPTIONS_REPLY, withMenuHint } from "../clinic/conversation-style";
 import { extractConsultationHints } from "../clinic/consultation-flow";
 import { analyzePatientMessage, analysisToConsultationSeed } from "../clinic/intent-engine";
@@ -286,6 +286,26 @@ export const attendanceDependencies = {
 
 type CampaignReplyFn = (input: { jid: string; message: string }) => Promise<{ text: string; humanHandoff?: boolean } | null>;
 type AttendDeps = typeof attendanceDependencies & { campaignReply?: CampaignReplyFn };
+
+// O nome de um exame digitado durante o fluxo de exames é resposta da
+// etapa — nunca pergunta lateral. O interpretador semântico pode
+// classificá-lo como "info" (uma palavra solta), mas a correspondência
+// com o catálogo operacional decide: único ou ambíguo => resposta de
+// fluxo; sem correspondência => o desvio para o RAG segue valendo.
+async function examFlowNameSignal(
+  message: string,
+  state: ConversationFlowState,
+  examAgenda: ExamAgendaOps | null | undefined,
+): Promise<boolean> {
+  if (state.activeFlow !== "exams") return false;
+  const catalog = await (examAgenda?.listCatalog() ?? listExamCatalog()).catch(() => [] as ExamProcedureOption[]);
+  if (!catalog.length) return false;
+  const match = matchExamProcedureOptions(message, catalog);
+  if (match.kind === "unique") return isPureExamNameAnswer(message, [match.exam]);
+  if (match.kind === "ambiguous") return isPureExamNameAnswer(message, match.options);
+  const pick = message.trim();
+  return /^\d{1,2}$/.test(pick) && !!state.data.examOptions?.[parseInt(pick, 10) - 1];
+}
 
 async function attendTurn(input: { ownerId: string; conversationId: string, requestId: string, message: string; trustedPhone?: string; sessionId?: string }, deps: AttendDeps = attendanceDependencies) {
   const { ownerId, conversationId, requestId, message } = input;
@@ -636,6 +656,11 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
   // fluxo (nome de exame, "quero agendar colonoscopia", opção numerada)
   // são continuação, não reinício — o reset só ocorre quando a intenção
   // detectada é de consultations/procedures ou pergunta composta.
+  // "Agendar"/"Quero marcar" sem substantivo de serviço é confirmação
+  // genérica — dentro do fluxo de exames ela continua o exame já
+  // selecionado e jamais reinicia como Consulta. Declarado fora do bloco
+  // para também neutralizar a troca de fluxo por interpretação semântica.
+  const examsGenericAck = currentFlowState?.activeFlow === "exams" && isGenericScheduleAck(message);
   if (currentFlowState?.activeFlow === "exams") {
     const flowOfService = (s?: string | null) =>
       s === "consultation" ? "consultations" : s === "procedure" ? "procedures" : s === "exam" ? "exams" : null;
@@ -647,8 +672,9 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     // menu raiz. Somente intenção em linguagem natural (via "text",
     // detectSchedulingIntent, análise semântica) pode trocar de serviço.
     const menuFlow = menuHit && menuHit.via !== "number" && menuHit.id !== "other" ? menuHit.id : null;
-    const hasNewIntent = isCompoundQuestionWithScheduling(message)
-      || [analysisFlow, semanticFlow, menuFlow].some(f => !!f && f !== "exams");
+    const hasNewIntent = !examsGenericAck
+      && (isCompoundQuestionWithScheduling(message)
+        || [analysisFlow, semanticFlow, menuFlow].some(f => !!f && f !== "exams"));
     if (hasNewIntent) {
       await flowStates.set(flowKey, null);
       currentFlowState = null;
@@ -714,7 +740,17 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     // Exame + menção a convênio NUNCA é pergunta lateral: a guia médica é
     // obrigatória e o fluxo precisa exigi-la (regra de exames por convênio).
     const convenioExamSignal = currentFlowState.activeFlow === "exams" && messageMentionsConvenio(message);
-    if (currentFlowState.activeFlow && !awaitingFlowAnswer && !convenioExamSignal && (isSideQuestion(message) || isInformationalIntent(message) || semanticInfoQuestion) && !agendaSignal
+    // Nome de exame digitado durante o fluxo de exames é resposta da
+    // etapa — o interpretador semântico pode classificá-lo como "info"
+    // (uma palavra solta como "manometria"), mas ele nunca deve ser
+    // desviado para o RAG. Só o catch-all semântico é suspenso: perguntas
+    // laterais determinísticas ("?", marcadores de informação) seguem
+    // desviando normalmente.
+    const examsNameSignal = (isInformationalIntent(message) || semanticInfoQuestion)
+      && currentFlowState.activeFlow === "exams" && !isSideQuestion(message)
+      ? await examFlowNameSignal(message, currentFlowState, deps.examAgenda)
+      : false;
+    if (currentFlowState.activeFlow && !awaitingFlowAnswer && !convenioExamSignal && (isSideQuestion(message) || ((isInformationalIntent(message) || semanticInfoQuestion) && !examsNameSignal)) && !agendaSignal
       && !semanticSchedule && semanticHigh?.primaryIntent !== "schedule_change") {
       const previousSide = saved.messages.find(m => m.request_id === requestId && m.role === "assistant");
       if (previousSide) {
@@ -755,13 +791,15 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
     // agenda e exclui perguntas informativas; respostas de etapa ("2",
     // nome, data, "consulta com a dra. X") não disparam. Mesmo serviço
     // segue na continuação — não reinicia o que já está em andamento.
-    const explicitServiceFlow =
-      analysis.kind === "schedule" && analysis.service && !analysis.ambiguities.length
+    const explicitServiceFlow = examsGenericAck ? null
+      : analysis.kind === "schedule" && analysis.service && !analysis.ambiguities.length
         ? ({ consultation: "consultations", exam: "exams", procedure: "procedures" } as const)[analysis.service]
         : !bareOptionAnswer && semanticServiceAllowed && semanticHigh?.service
           ? ({ consultation: "consultations", exam: "exams", procedure: "procedures" } as const)[semanticHigh.service]
           : null;
-    const schedIntent = detectSchedulingIntent(message);
+    const schedIntent = examsGenericAck
+      ? null
+      : detectSchedulingIntent(message);
     const restartFlow = explicitServiceFlow
       ?? (schedIntent && schedIntent.id !== "other" ? schedIntent.id : null);
     const switchFlow = restartFlow !== null && restartFlow !== currentFlowState.activeFlow;
@@ -915,11 +953,15 @@ async function attendTurn(input: { ownerId: string; conversationId: string, requ
   // Grafia aproximada de exame ("coloscopia") não casa nos termos
   // lexicais e detectSchedulingIntent cai em "consultations" por
   // default. O catálogo real decide antes do desvio: se a mensagem
-  // corresponde inequivocamente a um exame, o fluxo é de exames.
+  // corresponde a um exame — único ou ambíguo (o fluxo desambigua
+  // com lista numerada) — o fluxo é de exames.
   if (menuOption?.id === "consultations") {
-    const examCatalog = await (deps.examAgenda?.listCatalog() ?? listExamCatalog()).catch(() => [] as { id: string; name: string }[]);
-    if (examCatalog.length && matchExamProcedure(message, examCatalog)) {
-      menuOption = { id: "exams", name: "Exames", via: "text" };
+    const examCatalog = await (deps.examAgenda?.listCatalog() ?? listExamCatalog()).catch(() => [] as ExamProcedureOption[]);
+    if (examCatalog.length) {
+      const examMatch = matchExamProcedureOptions(message, examCatalog);
+      if (examMatch.kind !== "none") {
+        menuOption = { id: "exams", name: "Exames", via: "text" };
+      }
     }
   }
   logger.info("Attend", "Menu option detection result", { menuOption: menuOption ? menuOption.id : 'null' });

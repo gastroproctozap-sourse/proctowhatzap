@@ -274,17 +274,30 @@ function examNames(p: ExamProcedureOption): string[] {
   return [p.name, ...(p.synonyms ?? [])].filter(Boolean);
 }
 
+// Resultado da interpretação do nome de exame: distingue os três
+// desfechos que o fluxo precisa tratar de formas diferentes —
+// unique segue direto, ambiguous apresenta opções numeradas para o
+// paciente confirmar e none pede nova escolha (nunca inventa exame).
+export type ExamMatchResult =
+  | { kind: "unique"; exam: ExamProcedureOption }
+  | { kind: "ambiguous"; options: ExamProcedureOption[] }
+  | { kind: "none" };
+
+const byNameOpt = (a: ExamProcedureOption, b: ExamProcedureOption) =>
+  a.name.localeCompare(b.name, "pt-BR");
+
 // Interpreta a resposta do paciente como nome de exame do catálogo.
 // Casa o nome completo normalizado (oficial ou sinônimo); fallback por
 // token distintivo (>=6 letras); última etapa tolera erro de digitação
-// comum via distância de edição — somente quando a correspondência é
-// inequívoca (exatamente um exame do catálogo).
-export function matchExamProcedure(
+// comum via distância de edição. Ambiguidade retorna TODOS os
+// candidatos para o fluxo apresentar a lista numerada — nunca escolhe
+// sozinho entre exames parecidos.
+export function matchExamProcedureOptions(
   message: string,
   catalog: ExamProcedureOption[],
-): ExamProcedureOption | null {
+): ExamMatchResult {
   const n = norm(message);
-  if (!n) return null;
+  if (!n) return { kind: "none" };
   let best: ExamProcedureOption | null = null;
   for (const p of catalog) {
     for (const name of examNames(p)) {
@@ -292,17 +305,24 @@ export function matchExamProcedure(
       if (pn && n.includes(pn) && (!best || pn.length > norm(best.name).length)) best = p;
     }
   }
-  if (best) return best;
+  if (best) return { kind: "unique", exam: best };
+  // Token distintivo (>=6 letras) contido na mensagem — todos os exames
+  // que casam viram candidatos (dois "manometria" diferentes = ambíguo).
+  const tokenHits = new Map<string, ExamProcedureOption>();
   for (const p of catalog) {
     const tokens = examNames(p).flatMap(name => norm(name).split(/[^a-z0-9]+/)).filter(t => t.length >= 6);
-    if (tokens.some(t => n.includes(t))) return p;
+    if (tokens.some(t => n.includes(t))) tokenHits.set(p.id, p);
+  }
+  if (tokenHits.size === 1) return { kind: "unique", exam: [...tokenHits.values()][0] };
+  if (tokenHits.size > 1) {
+    return { kind: "ambiguous", options: [...tokenHits.values()].sort(byNameOpt) };
   }
   // Fuzzy: token do catálogo (>=8 letras) vs token da mensagem com
   // distância <=2 — captura omissões/trocas típicas ("coloscopia").
-  // Múltiplos exames candidatos => ambíguo => null (pergunta ao paciente).
+  // Múltiplos exames candidatos => ambíguo.
   const msgTokens = n.split(/[^a-z0-9]+/).filter(t => t.length >= 8);
-  if (!msgTokens.length) return null;
-  const hits = new Set<ExamProcedureOption>();
+  if (!msgTokens.length) return { kind: "none" };
+  const hits = new Map<string, ExamProcedureOption>();
   for (const p of catalog) {
     for (const name of examNames(p)) {
       for (const ct of norm(name).split(/[^a-z0-9]+/)) {
@@ -310,14 +330,71 @@ export function matchExamProcedure(
         const allowed = ct.length >= 11 ? 2 : 1;
         for (const mt of msgTokens) {
           if (Math.abs(mt.length - ct.length) > allowed) continue;
-          if (levenshtein(mt, ct) <= allowed) { hits.add(p); break; }
+          if (levenshtein(mt, ct) <= allowed) { hits.set(p.id, p); break; }
         }
-        if (hits.has(p)) break;
+        if (hits.has(p.id)) break;
       }
-      if (hits.has(p)) break;
+      if (hits.has(p.id)) break;
     }
   }
-  return hits.size === 1 ? [...hits][0] : null;
+  if (hits.size === 1) return { kind: "unique", exam: [...hits.values()][0] };
+  if (hits.size > 1) return { kind: "ambiguous", options: [...hits.values()].sort(byNameOpt) };
+  return { kind: "none" };
+}
+
+// Compatibilidade: retorna o exame somente quando a correspondência é
+// inequívoca — ambíguo e não-encontrado retornam null.
+export function matchExamProcedure(
+  message: string,
+  catalog: ExamProcedureOption[],
+): ExamProcedureOption | null {
+  const r = matchExamProcedureOptions(message, catalog);
+  return r.kind === "unique" ? r.exam : null;
+}
+
+// Palavras de preenchimento toleradas numa resposta que é essencialmente
+// só a referência ao exame ("quero fazer a manometria", "agendar
+// impedanciometria"). Qualquer outro conteúdo ("preparo", "valor",
+// "saber sobre") torna a mensagem NÃO pura — segue o desvio informativo.
+const EXAM_ANSWER_FILLER = new Set([
+  "quero", "qero", "gostaria", "pode", "poderia", "consigo", "preciso",
+  "o", "a", "os", "as", "um", "uma", "uns", "umas", "de", "do", "da",
+  "dos", "das", "para", "pra", "pro", "pela", "pelo", "com", "sem",
+  "fazer", "faz", "faco", "faco?", "realizar", "realiza", "marca",
+  "marcar", "marco", "agendar", "agende", "agenda", "exame", "exames",
+  "por", "favor", "pfv", "pf", "eh", "e", "ver", "olha",
+]);
+
+function examTokenCovered(token: string, examTokens: Set<string>): boolean {
+  if (token.length < 3) return true;
+  if (EXAM_ANSWER_FILLER.has(token)) return true;
+  for (const et of examTokens) {
+    if (et === token) return true;
+    if (token.length >= 6 && et.length >= 6 && (et.includes(token) || token.includes(et))) return true;
+    const allowed = Math.max(et.length, token.length) >= 11 ? 2 : 1;
+    if (Math.abs(token.length - et.length) <= allowed && levenshtein(token, et) <= allowed) return true;
+  }
+  return false;
+}
+
+// A mensagem é uma resposta de etapa de exame "pura" quando todos os
+// tokens são preenchimento ou referência (nome/sinônimo, inclusive com
+// erro de digitação) aos exames informados. Usado para impedir que o
+// roteador trate um nome de exame solto ("manometria", "Impendaciophmetria")
+// como pergunta informativa — os marcadores lexicais de INFO_MARKER
+// incluem nomes de exame justamente porque "preparo da manometria" é
+// pergunta lateral; aqui o complemento decide.
+export function isPureExamNameAnswer(
+  message: string,
+  options: ExamProcedureOption[],
+): boolean {
+  const tokens = norm(message).split(/[^a-z0-9]+/).filter(Boolean);
+  if (!tokens.length) return false;
+  const examTokens = new Set(
+    options.flatMap(o => examNames(o).flatMap(nm => norm(nm).split(/[^a-z0-9]+/)).filter(t => t.length >= 3)),
+  );
+  if (!examTokens.size) return false;
+  return tokens.every(t => examTokenCovered(t, examTokens));
 }
 
 const HONORIFIC_RE = /^(?:dr|dra|doutor|doutora)\.?\s*/i;

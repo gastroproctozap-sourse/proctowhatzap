@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchExamProcedure, matchExamProfessional, dedupeExamSlots, type ExamProcedureOption, type ExamProfessionalOption } from "../../src/lib/clinic/exam-agenda";
+import { matchExamProcedure, matchExamProcedureOptions, matchExamProfessional, dedupeExamSlots, type ExamProcedureOption, type ExamProfessionalOption } from "../../src/lib/clinic/exam-agenda";
 
 const CATALOG: ExamProcedureOption[] = [
   { id: "p-colono", name: "Colonoscopia" },
@@ -63,6 +63,58 @@ test("matchExamProcedure: prefere o nome mais longo quando há sobreposição", 
     { id: "b", name: "Endoscopia Digestiva Alta" },
   ];
   assert.equal(matchExamProcedure("endoscopia digestiva alta", cat)?.id, "b");
+});
+
+// ---------- matchExamProcedureOptions: erros de digitação reais ----------
+// Catálogo real observado em produção: Impedanciometria de 24h +
+// Manometria Anorretal.
+const PHM_CATALOG: ExamProcedureOption[] = [
+  { id: "p-phm", name: "IMPENDANCIOPHMETRIA DE 24H" },
+  { id: "p-man", name: "Manometria Anorretal" },
+];
+
+test("phmetria: 'Impendaciophmetria' (letra faltando) casa o exame", () => {
+  const r = matchExamProcedureOptions("Impendaciophmetria", PHM_CATALOG);
+  assert.equal(r.kind, "unique");
+  if (r.kind === "unique") assert.equal(r.exam.id, "p-phm");
+});
+
+test("phmetria: 'Impendanciophmetria' casa o exame", () => {
+  const r = matchExamProcedureOptions("Impendanciophmetria", PHM_CATALOG);
+  assert.equal(r.kind, "unique");
+  if (r.kind === "unique") assert.equal(r.exam.id, "p-phm");
+});
+
+test("phmetria: 'ImpedanciopHmetria' (H maiúsculo) casa o exame", () => {
+  const r = matchExamProcedureOptions("ImpedanciopHmetria", PHM_CATALOG);
+  assert.equal(r.kind, "unique");
+  if (r.kind === "unique") assert.equal(r.exam.id, "p-phm");
+});
+
+test("phmetria: 'Impedanciometria' é grafia distante — não inventa exame", () => {
+  const r = matchExamProcedureOptions("Impedanciometria", PHM_CATALOG);
+  assert.equal(r.kind, "none");
+});
+
+test("phmetria: 'Manometria' casa Manometria Anorretal", () => {
+  const r = matchExamProcedureOptions("Manometria", PHM_CATALOG);
+  assert.equal(r.kind, "unique");
+  if (r.kind === "unique") assert.equal(r.exam.id, "p-man");
+});
+
+test("ambíguo: dois exames compatíveis retornam todos os candidatos", () => {
+  const cat: ExamProcedureOption[] = [
+    { id: "a", name: "Colonoscopia" },
+    { id: "b", name: "Colonoscopia com Sedacao" },
+  ];
+  const r = matchExamProcedureOptions("coloscopia", cat);
+  assert.equal(r.kind, "ambiguous");
+  if (r.kind === "ambiguous") {
+    assert.equal(r.options.length, 2);
+    assert.deepEqual(r.options.map(o => o.id).sort(), ["a", "b"]);
+  }
+  // Wrapper de compatibilidade continua null para ambíguo.
+  assert.equal(matchExamProcedure("coloscopia", cat), null);
 });
 
 // ---------- matchExamProfessional ----------

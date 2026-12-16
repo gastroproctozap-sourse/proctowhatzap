@@ -11,7 +11,7 @@ import {
   type ConsultationContext,
 } from './consultation-flow';
 import {
-  matchExamProcedure,
+  matchExamProcedureOptions,
   matchExamProfessional,
   type ExamProcedureOption,
   type ExamProfessionalOption,
@@ -21,6 +21,7 @@ import {
 } from './exam-agenda';
 import type { CatalogModality } from './agenda-store';
 import { pendingRequestText } from './message-templates';
+import { MAIN_MENU_REPLY } from './conversation-style';
 
 export interface MenuOption {
   id: 'exams' | 'consultations' | 'procedures' | 'other';
@@ -87,6 +88,14 @@ export interface ConversationFlowState {
     // Exames — coleta de identificação antes de registrar a solicitação
     chosenSlotId?: string;
     awaitingPatientData?: boolean;
+    // Lista numerada de exames efetivamente apresentada ao paciente —
+    // a escolha por número resolve o id real do catálogo, nunca o
+    // índice de um array volátil.
+    examOptions?: Array<{ id: string; name: string }>;
+    // Página atual da lista numerada de exames (paginação de 5 em 5).
+    // examOptions guarda o catálogo completo — a página só define qual
+    // fatia está numerada na tela; a seleção sempre resolve o id real.
+    examPage?: number;
     specialtyOptions?: Array<{ id: string; name: string }>;
     professionalOptions?: Array<{ id: string; name: string }>;
     // Exames por convênio: guia médica obrigatória + validação humana
@@ -791,6 +800,104 @@ function formatSlotWhen(iso: string): string {
 
 const EXAM_UNAVAILABLE = 'No momento não encontrei horários disponíveis para este exame. A recepção pode verificar outras datas e os detalhes — eles já podem te ajudar por aqui.';
 
+// ---------- Mensagem genérica de agenda ("Agendar", "Quero marcar") ----------
+// Reconhece mensagens compostas SÓ por palavras de confirmação/ação de
+// agenda — sem substantivo de serviço. "Agendar" durante o fluxo de
+// exames é continuação do exame já selecionado, nunca troca para
+// Consultas. Qualquer substantivo ("exame", "consulta", "colonoscopia")
+// tira a mensagem do conjunto e segue a detecção normal de serviço.
+const GENERIC_ACK_TOKENS = new Set([
+  "agendar", "agendamento", "agende", "agenda", "marcar", "marcacao", "marca",
+  "marque", "realizar", "fazer", "quero", "gostaria", "desejo", "preciso",
+  "pode", "podem", "vamos", "sim", "nao", "pode ser", "ok", "certo", "claro",
+  "perfeito", "combinado", "fechado", "bora", "isso", "show", "blz", "beleza",
+  "uhum", "aham", "positivo", "confirma", "confirmar", "confirmo", "segue",
+  "por", "favor", "pfv", "ai", "la", "agora", "entao", "ja", "ta", "bom",
+  "manda", "ver", "vai", "ser", "de", "do", "da", "o", "a", "um", "uma",
+  "pro", "pra", "me", "te", "nos", "e", "ja", "pf",
+]);
+export function isGenericScheduleAck(message: string): boolean {
+  const tokens = message
+    .normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!tokens.length || tokens.length > 8) return false;
+  return tokens.every(t => GENERIC_ACK_TOKENS.has(t));
+}
+
+// Lista numerada de exames — o número apresentado é o índice da
+// página em data.examOptions (paginação abaixo); o id do catálogo
+// viaja junto.
+const examOptionsOf = (catalog: ExamProcedureOption[]) =>
+  catalog.map(e => ({ id: e.id, name: e.name }));
+
+// ---------- Paginação da lista de exames (5 por página) ----------
+// examOptions permanece o catálogo completo; examPage só marca qual
+// fatia está visível. A numeração reinicia em 1 a cada página e a
+// seleção por número resolve o id real via examOptions — nunca o
+// índice da página nem do array.
+const EXAM_PAGE_SIZE = 5;
+
+type ExamListEntry = { id: string; name: string };
+
+const examPageCount = (options: ExamListEntry[]) =>
+  Math.max(1, Math.ceil(options.length / EXAM_PAGE_SIZE));
+
+const clampExamPage = (page: number | undefined, options: ExamListEntry[]) =>
+  Math.min(Math.max(0, page ?? 0), examPageCount(options) - 1);
+
+// Linhas de itens + navegação de UMA página: itens 1️⃣-5️⃣ reiniciando;
+// "9️⃣ Próxima página" só quando não é a última; "0️⃣ Voltar" só quando
+// há mais de uma página (<=5 exames = formato antigo, sem navegação).
+function examPageLines(options: ExamListEntry[], page = 0): string[] {
+  const p = clampExamPage(page, options);
+  const items = options.slice(p * EXAM_PAGE_SIZE, p * EXAM_PAGE_SIZE + EXAM_PAGE_SIZE);
+  const lines = items.map((e, i) => `${i + 1}️⃣ ${e.name}`);
+  const pages = examPageCount(options);
+  if (pages > 1) {
+    if (p < pages - 1) lines.push('9️⃣ Próxima página');
+    lines.push('0️⃣ Voltar');
+  }
+  return lines;
+}
+
+// Bloco numerado de uma página com o indicador "Página X de Y" ao final
+// — usado nas listas embutidas nos textos de introdução do fluxo.
+function numberedExamPageList(options: ExamListEntry[], page = 0): string {
+  const p = clampExamPage(page, options);
+  const lines = examPageLines(options, p);
+  if (examPageCount(options) > 1) lines.push(`Página ${p + 1} de ${examPageCount(options)}`);
+  return lines.join('\n');
+}
+
+// Resposta de troca de página — cabeçalho "Exames disponíveis —
+// Página X de Y" no formato da especificação (o indicador não repete
+// no rodapé).
+function examPageTurnReply(options: ExamListEntry[], page: number): string {
+  const p = clampExamPage(page, options);
+  return `Exames disponíveis — Página ${p + 1} de ${examPageCount(options)}\n\n${examPageLines(options, p).join('\n')}`;
+}
+
+// Escolha por número de uma lista já apresentada — resolve sempre o
+// id real do catálogo; número fora da faixa da página atual retorna
+// null (nunca seleciona exame de outra página por engano).
+function examByPresentedNumber(
+  data: ConversationFlowState["data"],
+  catalog: ExamProcedureOption[],
+  message: string,
+): ExamProcedureOption | null {
+  const pick = message.trim();
+  if (!/^\d{1,2}$/.test(pick) || !data.examOptions?.length) return null;
+  const page = clampExamPage(data.examPage, data.examOptions);
+  const n = parseInt(pick, 10);
+  const pageSize = Math.min(EXAM_PAGE_SIZE, data.examOptions.length - page * EXAM_PAGE_SIZE);
+  if (n < 1 || n > pageSize) return null;
+  const opt = data.examOptions[page * EXAM_PAGE_SIZE + n - 1];
+  if (!opt) return null;
+  return catalog.find(p => p.id === opt.id) ?? { id: opt.id, name: opt.name };
+}
+
 // Início do fluxo de exames. A mensagem que disparou o fluxo pode já
 // trazer exame e/ou médico — extrai ambos, aplica a regra de
 // modalidade (exame ∩ médico) e só pergunta o que estiver faltando.
@@ -816,10 +923,11 @@ async function startExamFlow(triggerMessage?: string, attend?: ClinicAttendOps):
   }
 
   if (msg) {
-    const [match, professionals] = await Promise.all([
-      Promise.resolve(matchExamProcedure(msg, catalog)),
+    const [matchResult, professionals] = await Promise.all([
+      Promise.resolve(matchExamProcedureOptions(msg, catalog)),
       ops.listProfessionals().catch(() => [] as ExamProfessionalOption[]),
     ]);
+    const match = matchResult.kind === "unique" ? matchResult.exam : null;
     const professional = matchExamProfessional(msg, professionals);
     // Convênio declarado na abertura sem exame: coleta o exame que
     // falta primeiro — a guia só é exigida depois, quando a agenda
@@ -827,7 +935,7 @@ async function startExamFlow(triggerMessage?: string, attend?: ClinicAttendOps):
     if (convenio && !match) {
       return {
         response: `Entendi: exame${professional ? ` com ${professional.name}` : ''} pelo convênio${convenio.name ? ` ${convenio.name}` : ''}.\n\n` +
-          `Qual exame você deseja agendar? Trabalhamos com: ${catalog.map(e => e.name).join(', ')}.`,
+          `Qual exame você deseja agendar?\n\n${numberedExamPageList(examOptionsOf(catalog), 0)}\n\nDigite o número ou o nome do exame desejado.`,
         newState: {
           activeFlow: 'exams',
           data: {
@@ -835,7 +943,20 @@ async function startExamFlow(triggerMessage?: string, attend?: ClinicAttendOps):
             professionalName: professional?.name,
             modality: 'convenio',
             convenioName: convenio.name ?? undefined,
+            examOptions: examOptionsOf(catalog),
+            examPage: 0,
           },
+          step: 1,
+        },
+      };
+    }
+    if (matchResult.kind === "ambiguous") {
+      const options = matchResult.options;
+      return {
+        response: `Encontrei mais de um exame parecido. Qual deles você deseja?\n\n${numberedExamPageList(examOptionsOf(options), 0)}\n\nDigite o número ou o nome do exame desejado.`,
+        newState: {
+          activeFlow: 'exams',
+          data: { examOptions: examOptionsOf(options), examPage: 0, ...(professional ? { professionalId: professional.id, professionalName: professional.name } : {}) },
           step: 1,
         },
       };
@@ -949,20 +1070,19 @@ async function startExamFlow(triggerMessage?: string, attend?: ClinicAttendOps):
       // Médico informado sem exame: preserva o profissional e pergunta
       // somente qual exame deseja — não repete o que já foi dito.
       return {
-        response: `Entendi: exame com ${professional.name}.\n\nQual exame você deseja agendar? Trabalhamos com: ${catalog.map(e => e.name).join(', ')}.`,
+        response: `Entendi: exame com ${professional.name}.\n\nQual exame você deseja agendar?\n\n${numberedExamPageList(examOptionsOf(catalog), 0)}\n\nDigite o número ou o nome do exame desejado.`,
         newState: {
           activeFlow: 'exams',
-          data: { professionalId: professional.id, professionalName: professional.name },
+          data: { professionalId: professional.id, professionalName: professional.name, examOptions: examOptionsOf(catalog), examPage: 0 },
           step: 1,
         },
       };
     }
   }
 
-  const examList = catalog.map(e => e.name).join(', ');
   return {
-    response: `Na nossa agenda, estes são os exames que podemos verificar: ${examList}.\n\nQual exame você deseja agendar ou tem dúvida sobre o preparo?`,
-    newState: { activeFlow: 'exams', data: {}, step: 1 },
+    response: `Na nossa agenda, estes são os exames que podemos verificar:\n\n${numberedExamPageList(examOptionsOf(catalog), 0)}\n\nDigite o número ou o nome do exame desejado.`,
+    newState: { activeFlow: 'exams', data: { examOptions: examOptionsOf(catalog), examPage: 0 }, step: 1 },
   };
 }
 
@@ -978,7 +1098,8 @@ async function handleExamsContinuation(context: string[], state: ConversationFlo
   // (a IA nunca declara aprovação do plano).
   if (data.modality === 'convenio' && data.examGuideStatus === 'awaiting') {
     // Repetir a menção ao convênio não é envio da guia — continua aguardando.
-    if (GUIDE_QUESTION_RE.test(lastMessage.trim()) || detectConvenio(lastMessage)) {
+    // "Agendar"/"Quero marcar" tampouco é documento: reexibe a pendência.
+    if (GUIDE_QUESTION_RE.test(lastMessage.trim()) || detectConvenio(lastMessage) || isGenericScheduleAck(lastMessage)) {
       return {
         response: 'Sem problema — pode tirar sua dúvida por aqui. Quando puder, envie a guia médica do exame (foto ou PDF) para seguirmos com a validação junto ao plano.',
         newState: { ...state, data },
@@ -995,15 +1116,30 @@ async function handleExamsContinuation(context: string[], state: ConversationFlo
   // caminho — convênio segue para a guia obrigatória; particular
   // libera a oferta de horários. Qualquer outra resposta repete a
   // pergunta sem perder exame, médico nem o estado do fluxo.
+  // "Agendar"/"Quero marcar" durante o fluxo de exames é confirmação do
+  // exame já selecionado — nunca troca para Consultas. Com exame
+  // identificado, a mensagem só reexibe a próxima pergunta pendente.
+  const genericAck = isGenericScheduleAck(lastMessage) && !!data.examProcedureId;
   if (data.awaitingModality) {
     const msg = lastMessage.trim();
     const conv = detectConvenio(msg);
     const isParticular = !conv && PARTICULAR_RE.test(msg);
     if (!conv && !isParticular) {
       // Pode ser a troca do exame — atualiza exame/médico e aplica o
-      // gate de modalidade antes de reperguntar.
+      // gate de modalidade antes de reperguntar. Seleção por número
+      // usa a lista numerada já apresentada (examOptions → id real).
       const catalog = await ops.listCatalog().catch(() => [] as ExamProcedureOption[]);
-      const other = matchExamProcedure(msg, catalog);
+      const numbered = examByPresentedNumber(data, catalog, msg);
+      const matchRes = numbered
+        ? { kind: "unique" as const, exam: numbered }
+        : matchExamProcedureOptions(msg, catalog);
+      if (matchRes.kind === "ambiguous") {
+        return {
+          response: `Encontrei mais de um exame parecido. Qual deles você deseja?\n\n${numberedExamPageList(examOptionsOf(matchRes.options), 0)}\n\nDigite o número ou o nome do exame desejado.`,
+          newState: { ...state, data: { ...data, examOptions: examOptionsOf(matchRes.options), examPage: 0 }, step: 1 },
+        };
+      }
+      const other = matchRes.kind === "unique" ? matchRes.exam : null;
       if (other && other.id !== data.examProcedureId) {
         const gate = await examModalityGate(attend, other.id, data.professionalId ?? null);
         if (!gate.ok) return gate.reply;
@@ -1053,6 +1189,14 @@ async function handleExamsContinuation(context: string[], state: ConversationFlo
         return {
           response: MODALITY_QUESTION(`${other.name}${data.professionalName ? ` com ${data.professionalName}` : ''}`),
           newState: { ...state, data, step: 3 },
+        };
+      }
+      // "Agendar" e afins confirmam a continuação do exame selecionado.
+      if (genericAck) {
+        return {
+          response: `Vamos continuar com o agendamento de ${data.examType ?? 'o exame'}.\n\n` +
+            MODALITY_QUESTION(`${data.examType ?? 'o exame'}${data.professionalName ? ` com ${data.professionalName}` : ''}`),
+          newState: { ...state, data },
         };
       }
       return {
@@ -1190,9 +1334,9 @@ async function handleExamsContinuation(context: string[], state: ConversationFlo
       return {
         response: `Entendi: exame pelo convênio${convenio.name ? ` ${convenio.name}` : ''}.\n\n` +
           (catalog.length
-            ? `Qual exame você deseja agendar? Trabalhamos com: ${catalog.map(e => e.name).join(', ')}.`
+            ? `Qual exame você deseja agendar?\n\n${numberedExamPageList(examOptionsOf(catalog), 0)}\n\nDigite o número ou o nome do exame desejado.`
             : 'Qual exame você deseja agendar? A recepção confirma os detalhes com você.'),
-        newState: { ...state, data, step: 1 },
+        newState: { ...state, data: { ...data, examOptions: catalog.length ? examOptionsOf(catalog) : undefined, examPage: catalog.length ? 0 : undefined }, step: 1 },
       };
     }
     data.examGuideStatus = 'awaiting';
@@ -1293,21 +1437,68 @@ async function handleExamsContinuation(context: string[], state: ConversationFlo
       return completeExamBooking(attend, chosen, data, state);
     }
     const catalog = await ops.listCatalog().catch(() => [] as ExamProcedureOption[]);
-    const other = matchExamProcedure(lastMessage, catalog);
+    const numbered = examByPresentedNumber(data, catalog, lastMessage);
+    const matchRes = numbered
+      ? { kind: "unique" as const, exam: numbered }
+      : matchExamProcedureOptions(lastMessage, catalog);
+    if (matchRes.kind === "ambiguous") {
+      return {
+        response: `Encontrei mais de um exame parecido. Qual deles você deseja?\n\n${numberedExamPageList(examOptionsOf(matchRes.options), 0)}\n\nDigite o número ou o nome do exame desejado.`,
+        newState: { ...state, data: { ...data, examOptions: examOptionsOf(matchRes.options), examPage: 0 } },
+      };
+    }
+    const other = matchRes.kind === "unique" ? matchRes.exam : null;
     if (!other || other.id === data.examProcedureId) {
       const options = data.slotOptions.slice(0, 5)
         .map((s, i) => `${i + 1}️⃣ ${formatSlotWhen(s.startsAt)}${s.professionalName ? ` — ${s.professionalName}` : ''}`);
+      const lead = genericAck ? `Vamos continuar com o agendamento de ${data.examType ?? 'o exame'}.\n\n` : "";
       return {
-        response: `Para ${data.examType ?? 'o exame'}, os horários são:\n\n${options.join('\n')}\n\nResponda com o número do horário desejado ou informe outro exame.`,
+        response: `${lead}Para ${data.examType ?? 'o exame'}, os horários são:\n\n${options.join('\n')}\n\nResponda com o número do horário desejado ou informe outro exame.`,
         newState: { ...state, data },
       };
     }
     // Paciente trocou de exame — segue para a etapa 1 com o novo nome.
   }
 
-  // Etapa 1 — identificar o exame na resposta do paciente.
+  // Etapa 1 — identificar o exame na resposta do paciente. A escolha
+  // pode vir por número (lista numerada persistida em examOptions),
+  // por nome (match único) ou gerar desambiguação quando há mais de
+  // um candidato. "Agendar" genérico com exame já identificado
+  // preserva o exame em vez de pedir a escolha de novo.
   const catalog = await ops.listCatalog().catch(() => [] as ExamProcedureOption[]);
-  const match = matchExamProcedure(lastMessage, catalog);
+  // Paginação da lista de exames — "9" avança, "0" volta ao menu
+  // principal. Só vale enquanto a tela de exames está visível (etapa 1
+  // sem horários oferecidos e lista >5); nunca vira seleção de exame
+  // nem resposta de modalidade/horário.
+  if (step === 1 && !data.slotOptions?.length && (data.examOptions?.length ?? 0) > EXAM_PAGE_SIZE) {
+    const navPick = lastMessage.trim();
+    const pages = examPageCount(data.examOptions!);
+    const page = clampExamPage(data.examPage, data.examOptions!);
+    if (navPick === '9') {
+      const next = Math.min(page + 1, pages - 1);
+      return {
+        response: examPageTurnReply(data.examOptions!, next),
+        newState: { ...state, data: { ...data, examPage: next }, step: 1 },
+      };
+    }
+    if (navPick === '0') {
+      return { response: MAIN_MENU_REPLY, newState: { activeFlow: null, data: {} } };
+    }
+  }
+  const numbered = examByPresentedNumber(data, catalog, lastMessage);
+  const matchRes = numbered
+    ? { kind: "unique" as const, exam: numbered }
+    : matchExamProcedureOptions(lastMessage, catalog);
+  if (matchRes.kind === "ambiguous") {
+    return {
+      response: `Encontrei mais de um exame parecido. Qual deles você deseja?\n\n${numberedExamPageList(examOptionsOf(matchRes.options), 0)}\n\nDigite o número ou o nome do exame desejado.`,
+      newState: { ...state, data: { ...data, examOptions: examOptionsOf(matchRes.options), examPage: 0 }, step: 1 },
+    };
+  }
+  let match = matchRes.kind === "unique" ? matchRes.exam : null;
+  if (!match && data.examProcedureId && isGenericScheduleAck(lastMessage)) {
+    match = catalog.find(p => p.id === data.examProcedureId) ?? null;
+  }
   // Profissional pedido na abertura do fluxo ("exame com dr X") ou
   // mencionado agora ("colonoscopia com dr X") — preservado no estado
   // e usado para filtrar a agenda.
@@ -1318,12 +1509,15 @@ async function handleExamsContinuation(context: string[], state: ConversationFlo
     data.professionalName = mentioned.name;
   }
   if (!match) {
+    // Re-lista respeita a página que o paciente estava vendo — a
+    // navegação (examPage) é preservada no estado.
+    const reListPage = clampExamPage(data.examPage, catalog);
     return {
       response: catalog.length
-        ? `Por favor, informe qual exame deseja agendar. Trabalhamos com: ${catalog.map(e => e.name).join(', ')}.`
+        ? `Não identifiquei o exame. Na nossa agenda, estes são os exames que podemos verificar:\n\n${numberedExamPageList(catalog, reListPage)}\n\nDigite o número ou o nome do exame desejado.`
         : 'Para agendar um exame, por favor entre em contato com a recepção para verificar disponibilidade e orientações.',
       newState: catalog.length
-        ? { ...state, data, step: 1 }
+        ? { ...state, data: { ...data, examOptions: examOptionsOf(catalog), examPage: reListPage }, step: 1 }
         : { activeFlow: null, data: {} },
     };
   }

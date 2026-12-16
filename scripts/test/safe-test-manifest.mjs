@@ -39,6 +39,8 @@ export const safeTestGroups = {
     "scripts/clinic/attend-style.test.ts",
     "scripts/clinic/exam-agenda.test.ts",
     "scripts/clinic/exam-flow-routing.test.ts",
+    "scripts/clinic/exam-schedule-context.test.ts",
+    "scripts/clinic/exam-pagination.test.ts",
     "scripts/clinic/catalog-modality.test.ts",
     "scripts/clinic/sync-plan.test.ts",
     "scripts/clinic/confirmation-service.test.ts",
