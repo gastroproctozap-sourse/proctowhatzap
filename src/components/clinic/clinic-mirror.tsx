@@ -75,6 +75,7 @@ type RequestDetail = {
     slot_service?: string | null;
     slot_status?: string | null;
     slot_source?: string | null;
+    exam_name?: string | null;
   };
   patient: {
     id: string;
@@ -1567,6 +1568,7 @@ export function ClinicMirror({ view = "agenda" }: { view?: "agenda" | "settings"
                                   <div><dt className="text-muted-foreground">Modalidade</dt><dd>{modalityLabel(d)}</dd></div>
                                   <div><dt className="text-muted-foreground">Plano</dt><dd>{d.modality === "CONVENIO" ? (d.convenio_name ?? <span className="text-amber-700">não informado</span>) : "—"}</dd></div>
                                   <div><dt className="text-muted-foreground">Tipo</dt><dd>{consultationTypeLabel(d.consultation_type)}</dd></div>
+                                  {d.exam_name && <div><dt className="text-muted-foreground">Exame</dt><dd>{d.exam_name}</dd></div>}
                                   <div><dt className="text-muted-foreground">Data/Hora solicitado</dt><dd>{d.slot_starts_at ? `${formatDate(d.slot_starts_at)}${d.slot_ends_at ? `–${formatTime(d.slot_ends_at)}` : ""}` : "—"}</dd></div>
                                   <div><dt className="text-muted-foreground">Atendimento</dt><dd>{d.slot_service ?? "—"}{d.slot_status ? ` (${slotStatusLabel[d.slot_status] ?? d.slot_status})` : ""}</dd></div>
                                   <div><dt className="text-muted-foreground">Status</dt><dd>{requestStatusLabel[d.status] ?? d.status}</dd></div>

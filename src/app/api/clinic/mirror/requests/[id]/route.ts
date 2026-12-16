@@ -105,6 +105,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
           slot_status: slotRows[0]?.status ?? null,
           slot_source: slotRows[0]?.source ?? null,
           convenio_name: typeof ctx.convenioName === "string" && ctx.convenioName ? ctx.convenioName : null,
+          exam_name: typeof ctx.examName === "string" && ctx.examName ? ctx.examName : null,
         },
         patient: patientRows[0] ?? null,
         events: events.map(e => ({
