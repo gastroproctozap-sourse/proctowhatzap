@@ -12,6 +12,7 @@ import type { ClinicAttendOps } from "../clinic/menu-router";
 import { listExamCatalog, matchExamProcedureOptions, isPureExamNameAnswer, defaultExamAgendaOps, type ExamAgendaOps, type ExamProcedureOption } from "../clinic/exam-agenda";
 import { detectSocialIntent, GREETING_REPLY, FAREWELL_REPLY, isSideQuestion, isInformationalIntent, isCompoundQuestionWithScheduling, isCompoundKnowledgeQuestion, isScheduleChangeRequest, SCHEDULE_OFFER_SUFFIX, NEXT_NEED_REPLY, SCHEDULE_CHANGE_REPLY, CONTINUE_OFFER, expandAbbreviations, SIDE_QUESTION_NO_SOURCE, SIDE_QUESTION_FLOW_REMINDER, isHumanHandoffOffer, isHumanHandoffAccept, isHumanHandoffDecline, HUMAN_ACCEPT_REPLY, HUMAN_DECLINE_REPLY, SCHEDULE_OFFER_TAG, isScheduleOfferAccept, isScheduleOfferDecline, SCHEDULE_OFFER_DECLINE_REPLY, isMenuBackCommand, isExitCommand, exitConfirmVerdict, EXIT_CONFIRM_TAG, EXIT_CONFIRM_REPLY, EXIT_DECLINE_REPLY, MAIN_MENU_REPLY, MENU_OPTIONS_REPLY, withMenuHint } from "../clinic/conversation-style";
 import { extractConsultationHints } from "../clinic/consultation-flow";
+import { INSTITUTIONAL_PRESENTATION, INSTITUTIONAL_PRESENTATION_TAG } from "../clinic/message-templates";
 import { analyzePatientMessage, analysisToConsultationSeed } from "../clinic/intent-engine";
 import { buildConversationMemory, memoryContextLine } from "../clinic/conversation-memory";
 import { interpretClinicMessage, type SemanticInterpretation } from "./interpret";
@@ -253,6 +254,19 @@ async function knowledgeReply(
   } else {
     const reply = await deps.generateClinicReply(context, fetch, sources, { question: directQuestion, intentQuestion: expandedMessage, requestId: opts.requestId });
     content = reply.message.content;
+  }
+  // Apresentação institucional após resposta de preço: só quando a
+  // pergunta tem intenção de valor (preço/custo/desconto/inclusão) E a
+  // resposta realmente trouxe um valor em R$ — perguntas de preparo,
+  // disponibilidade etc. nunca recebem o bloco. O marcador no título
+  // evita repetição: se o assistente já apresentou a clínica nesta
+  // conversa, a resposta de preço sai sem o bloco institucional.
+  const priceQuestion = /\b(valor|preco|preço|custam?|quanto|qto|qt|fica|sai|cobra|cobram|parcela|or[cç]amento|desconto|inclu[ií]d[oa]s?|inclui)\b/i.test(expandedMessage);
+  const priceAnswered = /R\$\s?\d/.test(content);
+  const alreadyPresented = opts.savedMessages.some(m =>
+    m.role === "assistant" && m.content.includes(INSTITUTIONAL_PRESENTATION_TAG));
+  if (priceQuestion && priceAnswered && !alreadyPresented) {
+    content += `\n\n${INSTITUTIONAL_PRESENTATION}`;
   }
   content += opts.suffix ?? "";
   const result = await deps.commitTurn(opts.ownerId, opts.conversationId, opts.requestId, opts.expectedVersion, cleanMessage, content, sources);

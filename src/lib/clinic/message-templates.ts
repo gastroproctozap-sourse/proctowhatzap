@@ -175,3 +175,23 @@ export function cancellationText(input: CancellationInput): string {
     `Obrigado por escolher a ${CLINIC_NAME}!`
   );
 }
+
+// Apresentação institucional exibida UMA vez por conversa após uma
+// resposta de preço — texto fixo de marketing, nunca dados de fonte.
+// O marcador no título permite detectar repetições no histórico.
+export const INSTITUTIONAL_PRESENTATION_TAG = "CONHEÇA A PROCTO GASTRO";
+export const INSTITUTIONAL_PRESENTATION =
+  `🏥 ${INSTITUTIONAL_PRESENTATION_TAG}\n\n` +
+  `A Procto Gastro é uma clínica especializada em saúde gastrointestinal e proctológica, formada por profissionais experientes e comprometidos com o cuidado e o bem-estar dos pacientes.\n\n` +
+  `🩺 SEGURANÇA E TECNOLOGIA\n` +
+  `• Exames de endoscopia e colonoscopia realizados com sedação por médicos anestesiologistas, proporcionando maior segurança.\n` +
+  `• Equipamentos de última geração.\n` +
+  `• Equipe especializada e experiente.\n\n` +
+  `💙 CONFORTO E ACESSIBILIDADE\n` +
+  `• Estrutura ampla e confortável.\n` +
+  `• Boa acessibilidade.\n` +
+  `• Estacionamento próprio.\n` +
+  `• Localização de fácil acesso no bairro de Nazaré.\n\n` +
+  `Nosso compromisso é oferecer atendimento especializado e ajudar você a cuidar da sua saúde com segurança e atenção.\n` +
+  `🌐 Conheça mais sobre a Procto Gastro em nosso site e em nossas redes sociais.\n\n` +
+  `Você gostaria de prosseguir com o agendamento ou precisa de mais informações?`;
